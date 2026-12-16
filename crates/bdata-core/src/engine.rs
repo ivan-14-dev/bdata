@@ -8,6 +8,8 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use anyhow::{anyhow, Result};
+use datafusion::arrow::datatypes::Schema;
+use datafusion::arrow::ipc::writer::StreamWriter;
 use datafusion::arrow::util::display::{ArrayFormatter, FormatOptions};
 use datafusion::datasource::MemTable;
 use datafusion::prelude::SessionContext;
@@ -92,6 +94,31 @@ impl FederationEngine {
                 }
             }
             Ok::<_, anyhow::Error>((names, rows))
+        })
+    }
+
+    /// Run federated SQL and return the typed result as an Arrow IPC
+    /// stream. Python reads these bytes straight into a Polars/pandas
+    /// DataFrame, preserving column types (unlike [`sql`], which
+    /// stringifies everything).
+    pub fn sql_ipc(&self, query: &str) -> Result<Vec<u8>> {
+        self.rt.block_on(async {
+            let df = self.ctx.sql(query).await?;
+            let batches = df.collect().await?;
+            let schema = match batches.first() {
+                Some(b) => b.schema(),
+                None => Arc::new(Schema::empty()),
+            };
+
+            let mut buf: Vec<u8> = Vec::new();
+            {
+                let mut writer = StreamWriter::try_new(&mut buf, schema.as_ref())?;
+                for batch in &batches {
+                    writer.write(batch)?;
+                }
+                writer.finish()?;
+            }
+            Ok::<_, anyhow::Error>(buf)
         })
     }
 }

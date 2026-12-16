@@ -7,6 +7,7 @@
 use bdata_core::{FederationEngine, SqliteConnector};
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
+use pyo3::types::PyBytes;
 
 fn e2p(e: anyhow::Error) -> PyErr {
     PyRuntimeError::new_err(e.to_string())
@@ -47,6 +48,13 @@ impl Engine {
     /// Run federated SQL. Returns (column_names, rows_as_strings).
     fn sql(&self, query: String) -> PyResult<(Vec<String>, Vec<Vec<String>>)> {
         self.inner.sql(&query).map_err(e2p)
+    }
+
+    /// Run federated SQL and return the typed result as Arrow IPC bytes.
+    /// Read in Python with `polars.read_ipc(...)` or `pyarrow`.
+    fn sql_ipc<'py>(&self, py: Python<'py>, query: String) -> PyResult<Bound<'py, PyBytes>> {
+        let bytes = self.inner.sql_ipc(&query).map_err(e2p)?;
+        Ok(PyBytes::new(py, &bytes))
     }
 }
 

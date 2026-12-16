@@ -58,24 +58,32 @@ Example from Python:
 
 ```python
 import bdata
+from bdata_analysis import to_polars   # pip install -e "python/[polars]"
+
 eng = bdata.Engine()
 eng.add_sqlite("rh", "rh.db")
 eng.add_sqlite("ventes", "ventes.db")
 eng.load("rh", "clients")
 eng.load("ventes", "commandes")
-cols, rows = eng.sql(
-    "SELECT c.nom, SUM(v.montant) AS total "
-    "FROM rh_clients c JOIN ventes_commandes v ON c.id = v.client_id "
-    "GROUP BY c.nom"
-)
+
+sql = ("SELECT c.nom, SUM(v.montant) AS total "
+       "FROM rh_clients c JOIN ventes_commandes v ON c.id = v.client_id "
+       "GROUP BY c.nom")
+
+cols, rows = eng.sql(sql)      # simple: strings, for quick printing / the REPL
+df = to_polars(eng, sql)       # typed: a Polars DataFrame via Arrow (nom: str, total: f64)
 ```
+
+Results cross from Rust to Python as an **Arrow IPC stream**
+(`Engine.sql_ipc`), so column types are preserved — `to_polars` /
+`to_pandas` wrap them into typed DataFrames for analysis.
 
 ## Status
 
-Kernel milestone 1: SQLite connector + DataFusion federation + PyO3
-bridge, cross-source joins working end-to-end. Next: Postgres/file
-connectors in Rust, filter pushdown, Arrow hand-off to Polars, and the
-visual explorer.
+Working end-to-end: SQLite connector, DataFusion federation, PyO3
+bridge, and the Arrow hand-off to Polars/pandas (typed results). Next:
+Postgres/file connectors in Rust, filter pushdown, and the visual
+explorer.
 
 ## License
 
