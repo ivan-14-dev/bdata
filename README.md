@@ -20,7 +20,7 @@ features live in a separate package (`bdata-ee`).
 ┌───────────────────────────────▼─────────── Rust kernel ────────────────┐
 │  FederationEngine  (Apache DataFusion: planning, joins, SQL)            │
 │         ▲                                                               │
-│  Connector trait  ──▶  SQLite (built-in),  Postgres…                    │
+│  Connector trait  ──▶  SQLite, PostgreSQL, CSV, Parquet (built-in)      │
 │                        Oracle / Snowflake… (proprietary, bdata-ee)      │
 └─────────────────────────────────────────────────────────────────────────┘
 ```
@@ -80,10 +80,13 @@ Results cross from Rust to Python as an **Arrow IPC stream**
 
 ## Status
 
-Working end-to-end: SQLite connector, DataFusion federation, PyO3
+Working end-to-end: connectors for **SQLite, PostgreSQL, CSV and
+Parquet**, DataFusion federation (join across all of them), the PyO3
 bridge, and the Arrow hand-off to Polars/pandas (typed results). Next:
-Postgres/file connectors in Rust, filter pushdown, and the visual
-explorer.
+filter pushdown, more connectors (NoSQL), and the visual explorer.
+
+Python API: `add_sqlite`, `add_postgres`, `add_csv`, `add_parquet`,
+then `load(alias, table)` and `sql(...)` / `sql_ipc(...)`.
 
 ## License
 

@@ -4,7 +4,7 @@
 //! module. Only a thin, stable surface is exposed here; all the heavy
 //! lifting stays in `bdata-core`.
 
-use bdata_core::{FederationEngine, SqliteConnector};
+use bdata_core::{FederationEngine, FileConnector, PostgresConnector, SqliteConnector};
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
@@ -33,6 +33,28 @@ impl Engine {
         let conn = SqliteConnector::open(&path).map_err(e2p)?;
         self.inner.add_source(&alias, Box::new(conn));
         Ok(())
+    }
+
+    /// Register a PostgreSQL source from a libpq connection string.
+    fn add_postgres(&mut self, alias: String, conninfo: String) -> PyResult<()> {
+        self.inner.add_source(&alias, Box::new(PostgresConnector::new(&conninfo)));
+        Ok(())
+    }
+
+    /// Register a CSV file as a source. Returns its table name (file stem).
+    fn add_csv(&mut self, alias: String, path: String) -> PyResult<String> {
+        let conn = FileConnector::csv(&path).map_err(e2p)?;
+        let table = conn.table_name().to_string();
+        self.inner.add_source(&alias, Box::new(conn));
+        Ok(table)
+    }
+
+    /// Register a Parquet file as a source. Returns its table name (file stem).
+    fn add_parquet(&mut self, alias: String, path: String) -> PyResult<String> {
+        let conn = FileConnector::parquet(&path).map_err(e2p)?;
+        let table = conn.table_name().to_string();
+        self.inner.add_source(&alias, Box::new(conn));
+        Ok(table)
     }
 
     /// Catalog: list of (alias, [tables]) across all sources.

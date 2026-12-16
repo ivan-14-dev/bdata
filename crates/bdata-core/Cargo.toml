@@ -11,6 +11,7 @@ name = "bdata_core"
 [dependencies]
 anyhow = "1.0.105"
 datafusion = "56.0.0"
+postgres = "0.19.15"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 tokio = { version = "1.54.2", features = ["rt-multi-thread"] }
 

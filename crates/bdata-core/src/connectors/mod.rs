@@ -5,6 +5,8 @@
 //! crate that depends on this one and implements the same trait, linked
 //! into the enterprise build. The open edition ships without them.
 
+pub mod files;
+pub mod postgres;
 pub mod sqlite;
 
 use anyhow::Result;
