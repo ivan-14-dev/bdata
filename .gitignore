@@ -16,6 +16,10 @@ env/
 .coverage
 htmlcov/
 
+# Rust
+/target/
+*.whl
+
 # Editors / OS
 .vscode/
 .idea/

@@ -1,0 +1,14 @@
+[package]
+name = "bdata-py"
+version = "0.1.0"
+edition = "2021"
+description = "PyO3 bindings exposing the BDATA Rust kernel to Python as `import bdata`."
+
+[lib]
+name = "bdata"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+anyhow = "1.0.105"
+bdata-core = { version = "0.1.0", path = "../bdata-core" }
+pyo3 = { version = "0.30.1", features = ["extension-module"] }

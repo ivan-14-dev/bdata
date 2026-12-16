@@ -1,0 +1,97 @@
+//! Cross-source federation engine — BDATA's signature capability.
+//!
+//! Each connector's table is materialised into a DataFusion in-memory
+//! table, so one SQL query can join data from several independent
+//! sources. DataFusion handles planning, execution and the joins.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use anyhow::{anyhow, Result};
+use datafusion::arrow::util::display::{ArrayFormatter, FormatOptions};
+use datafusion::datasource::MemTable;
+use datafusion::prelude::SessionContext;
+use tokio::runtime::Runtime;
+
+use crate::connectors::Connector;
+
+/// Column names and string-rendered rows of a query result.
+pub type Rows = (Vec<String>, Vec<Vec<String>>);
+
+pub struct FederationEngine {
+    ctx: SessionContext,
+    rt: Runtime,
+    sources: HashMap<String, Box<dyn Connector>>,
+}
+
+impl FederationEngine {
+    pub fn new() -> Result<Self> {
+        Ok(Self {
+            ctx: SessionContext::new(),
+            rt: Runtime::new()?,
+            sources: HashMap::new(),
+        })
+    }
+
+    /// Register a connector under an alias (e.g. `"rh"`, `"ventes"`).
+    pub fn add_source(&mut self, alias: &str, connector: Box<dyn Connector>) {
+        self.sources.insert(alias.to_string(), connector);
+    }
+
+    /// Catalog: every registered source and its tables.
+    pub fn sources(&self) -> Result<Vec<(String, Vec<String>)>> {
+        let mut out = Vec::new();
+        for (alias, conn) in &self.sources {
+            out.push((alias.clone(), conn.list_tables()?));
+        }
+        out.sort_by(|a, b| a.0.cmp(&b.0));
+        Ok(out)
+    }
+
+    /// Pull one source table into DataFusion as the view `{alias}_{table}`.
+    pub fn load(&mut self, alias: &str, table: &str) -> Result<String> {
+        let conn = self
+            .sources
+            .get(alias)
+            .ok_or_else(|| anyhow!("unknown source {alias:?}"))?;
+        let batch = conn.scan(table)?;
+        let schema = batch.schema();
+        let mem = MemTable::try_new(schema, vec![vec![batch]])?;
+        let view = format!("{alias}_{table}");
+        self.ctx.register_table(view.clone(), Arc::new(mem))?;
+        Ok(view)
+    }
+
+    /// Run federated SQL over everything loaded so far.
+    pub fn sql(&self, query: &str) -> Result<Rows> {
+        self.rt.block_on(async {
+            let df = self.ctx.sql(query).await?;
+            let batches = df.collect().await?;
+
+            let mut names: Vec<String> = Vec::new();
+            let mut rows: Vec<Vec<String>> = Vec::new();
+            let opts = FormatOptions::default();
+
+            for batch in &batches {
+                if names.is_empty() {
+                    names = batch
+                        .schema()
+                        .fields()
+                        .iter()
+                        .map(|f| f.name().clone())
+                        .collect();
+                }
+                let formatters: Vec<ArrayFormatter> = batch
+                    .columns()
+                    .iter()
+                    .map(|c| ArrayFormatter::try_new(c.as_ref(), &opts))
+                    .collect::<std::result::Result<_, _>>()?;
+                for r in 0..batch.num_rows() {
+                    let row = formatters.iter().map(|f| f.value(r).to_string()).collect();
+                    rows.push(row);
+                }
+            }
+            Ok::<_, anyhow::Error>((names, rows))
+        })
+    }
+}

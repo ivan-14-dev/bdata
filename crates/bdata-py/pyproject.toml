@@ -1,0 +1,12 @@
+[build-system]
+requires = ["maturin>=1.5,<2"]
+build-backend = "maturin"
+
+[project]
+name = "bdata"
+version = "0.1.0"
+description = "Python bindings for the BDATA Rust kernel."
+requires-python = ">=3.10"
+
+[tool.maturin]
+module-name = "bdata"

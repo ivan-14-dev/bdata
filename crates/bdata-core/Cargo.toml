@@ -1,0 +1,18 @@
+[package]
+name = "bdata-core"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-or-later"
+description = "BDATA Rust kernel: connectors, catalog and the DataFusion-based federation engine."
+
+[lib]
+name = "bdata_core"
+
+[dependencies]
+anyhow = "1.0.105"
+datafusion = "56.0.0"
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+tokio = { version = "1.54.2", features = ["rt-multi-thread"] }
+
+[dev-dependencies]
+tempfile = "3.27.0"

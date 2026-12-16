@@ -1,79 +1,82 @@
-# BDATA core
+# BDATA
 
 **BDATA** connects to many databases at once and lets you **cross and
-manipulate their data** through one SQL interface, a REPL, and (in the
-commercial edition) natural-language queries and a visual explorer.
+manipulate their data** through one engine.
+
+The performance-critical **kernel is written in Rust**; higher-level
+**analysis and the AI layer are in Python** on top of it.
 
 This repository is the **open-source core**, licensed under
-**AGPL-3.0-or-later**. Advanced and enterprise features live in a
-separate commercial package (`bdata-ee`) that plugs into the
-extension points defined here.
+**AGPL-3.0-or-later**. Proprietary connectors and the commercial AI
+features live in a separate package (`bdata-ee`).
 
-## What the core does
+## Architecture
 
-- Connect to data sources through a single `Connector` interface
-  (SQLite and PostgreSQL built in; files and more to come).
-- **Federate**: register several independent sources and run one SQL
-  query that joins across all of them (powered by DuckDB).
-- Explore schemas and a unified catalog of every source.
-- Drive it all from a REPL.
+```
+┌──────────────────────────── Python layers ────────────────────────────┐
+│  analysis / manipulation (Polars, pandas)   ·   AI: NL → SQL (bdata-ee) │
+└───────────────────────────────┬────────────────────────────────────────┘
+                                 │  PyO3 (import bdata)  ·  Arrow, zero-copy
+┌───────────────────────────────▼─────────── Rust kernel ────────────────┐
+│  FederationEngine  (Apache DataFusion: planning, joins, SQL)            │
+│         ▲                                                               │
+│  Connector trait  ──▶  SQLite (built-in),  Postgres…                    │
+│                        Oracle / Snowflake… (proprietary, bdata-ee)      │
+└─────────────────────────────────────────────────────────────────────────┘
+```
 
-## Quick start
+- **Rust** does connectors, the catalog, and cross-source federation on
+  Apache DataFusion.
+- Results cross into Python as **Arrow** (zero-copy) for analysis.
+- Proprietary connectors implement the same Rust `Connector` trait and
+  are linked into the enterprise build — the open edition ships without
+  them.
+
+## Layout
+
+```
+crates/
+  bdata-core/   Rust kernel: Connector trait, SQLite connector, DataFusion engine
+  bdata-py/     PyO3 bindings — builds the `bdata` Python module
+python/
+  bdata_analysis/   Python analysis layer on top of the kernel
+```
+
+## Build & run
 
 ```bash
-pip install -e .            # core only
-pip install -e ".[postgres]"  # add the Postgres driver
-python examples/demo.py     # cross two SQLite databases
-bdata                       # start the REPL
+# Rust kernel: run the cross-database test
+cargo test -p bdata-core
+
+# Build and install the Python module (Rust under the hood)
+pip install maturin
+maturin develop -m crates/bdata-py/Cargo.toml
+python crates/bdata-py/examples/demo.py
 ```
 
-## Architecture (open core)
-
-```
-            ┌──────────────────────────────────────────┐
-            │              bdata (AGPL)            │
-            │                                           │
-  REPL ───▶ │  FederationEngine (DuckDB)                │
-            │        │                                  │
-            │        ▼                                  │
-            │  registry  ──discovers──▶ Connector API   │
-            │        │                        ▲         │
-            │  built-ins: sqlite, postgres     │         │
-            └──────────────────────────────────┼────────┘
-                                                │ entry points
-                     ┌──────────────────────────┴───────────┐
-                     │   bdata-ee (proprietary)      │
-                     │   oracle / snowflake connectors,      │
-                     │   AI natural-language queries, ...    │
-                     └───────────────────────────────────────┘
-```
-
-The core **never imports** proprietary code. Commercial connectors
-register themselves through the `bdata.connectors` entry-point group and
-appear automatically once installed. This keeps the open/commercial
-boundary a clean technical line.
-
-## Writing a connector
-
-Subclass `Connector`, set a unique `name`, implement four methods:
+Example from Python:
 
 ```python
-from bdata.connectors.base import Connector
-from bdata.registry import register
-from bdata.types import Column, QueryResult, TableSchema
-
-@register  # built-ins only; plugins use an entry point instead
-class MyConnector(Connector):
-    name = "mysource"
-    def connect(self): ...
-    def close(self): ...
-    def list_tables(self) -> list[str]: ...
-    def get_schema(self, table) -> TableSchema: ...
-    def query(self, sql) -> QueryResult: ...
+import bdata
+eng = bdata.Engine()
+eng.add_sqlite("rh", "rh.db")
+eng.add_sqlite("ventes", "ventes.db")
+eng.load("rh", "clients")
+eng.load("ventes", "commandes")
+cols, rows = eng.sql(
+    "SELECT c.nom, SUM(v.montant) AS total "
+    "FROM rh_clients c JOIN ventes_commandes v ON c.id = v.client_id "
+    "GROUP BY c.nom"
+)
 ```
+
+## Status
+
+Kernel milestone 1: SQLite connector + DataFusion federation + PyO3
+bridge, cross-source joins working end-to-end. Next: Postgres/file
+connectors in Rust, filter pushdown, Arrow hand-off to Polars, and the
+visual explorer.
 
 ## License
 
 GNU Affero General Public License v3.0 or later. See `LICENSE`.
-Contributions require signing the CLA so the project can keep offering a
-commercial edition.

@@ -1,0 +1,58 @@
+//! PyO3 bindings: expose the Rust kernel to Python as `import bdata`.
+//!
+//! The Python analysis and AI layers drive the kernel through this
+//! module. Only a thin, stable surface is exposed here; all the heavy
+//! lifting stays in `bdata-core`.
+
+use bdata_core::{FederationEngine, SqliteConnector};
+use pyo3::exceptions::PyRuntimeError;
+use pyo3::prelude::*;
+
+fn e2p(e: anyhow::Error) -> PyErr {
+    PyRuntimeError::new_err(e.to_string())
+}
+
+/// The federation engine, usable from Python.
+#[pyclass(unsendable)]
+struct Engine {
+    inner: FederationEngine,
+}
+
+#[pymethods]
+impl Engine {
+    #[new]
+    fn new() -> PyResult<Self> {
+        Ok(Self {
+            inner: FederationEngine::new().map_err(e2p)?,
+        })
+    }
+
+    /// Register an SQLite source under an alias.
+    fn add_sqlite(&mut self, alias: String, path: String) -> PyResult<()> {
+        let conn = SqliteConnector::open(&path).map_err(e2p)?;
+        self.inner.add_source(&alias, Box::new(conn));
+        Ok(())
+    }
+
+    /// Catalog: list of (alias, [tables]) across all sources.
+    fn sources(&self) -> PyResult<Vec<(String, Vec<String>)>> {
+        self.inner.sources().map_err(e2p)
+    }
+
+    /// Materialise one source table for querying; returns the view name.
+    fn load(&mut self, alias: String, table: String) -> PyResult<String> {
+        self.inner.load(&alias, &table).map_err(e2p)
+    }
+
+    /// Run federated SQL. Returns (column_names, rows_as_strings).
+    fn sql(&self, query: String) -> PyResult<(Vec<String>, Vec<Vec<String>>)> {
+        self.inner.sql(&query).map_err(e2p)
+    }
+}
+
+#[pymodule]
+fn bdata(m: &Bound<'_, PyModule>) -> PyResult<()> {
+    m.add_class::<Engine>()?;
+    m.add("__doc__", "BDATA Rust kernel: connect to and cross many databases.")?;
+    Ok(())
+}

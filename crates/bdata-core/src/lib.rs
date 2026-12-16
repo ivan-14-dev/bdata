@@ -1,0 +1,14 @@
+//! BDATA Rust kernel.
+//!
+//! The kernel owns the performance-critical layers: the `Connector`
+//! abstraction, the built-in connectors, and the cross-source
+//! federation engine built on Apache DataFusion. Higher-level analysis
+//! and the AI layer live in the Python layers on top, reached through
+//! the PyO3 bindings in the `bdata-py` crate.
+
+pub mod connectors;
+pub mod engine;
+
+pub use connectors::sqlite::SqliteConnector;
+pub use connectors::Connector;
+pub use engine::FederationEngine;
