@@ -1,0 +1,32 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "bdata"
+version = "0.1.0"
+description = "Open-source engine to connect, cross and manipulate data from many databases at once."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "AGPL-3.0-or-later" }
+authors = [{ name = "Ivan" }]
+keywords = ["database", "federation", "sql", "duckdb", "data"]
+dependencies = [
+    "duckdb>=1.0",
+]
+
+[project.optional-dependencies]
+postgres = ["psycopg[binary]>=3.1"]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+bdata = "bdata.repl.shell:run"
+
+# Proprietary and third-party connectors advertise themselves here.
+# The core discovers them at runtime without importing them by name.
+# Example, declared by the bdata-ee package:
+#   [project.entry-points."bdata.connectors"]
+#   oracle = "bdata_ee.connectors.oracle:OracleConnector"
+
+[tool.hatch.build.targets.wheel]
+packages = ["bdata"]
