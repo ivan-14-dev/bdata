@@ -57,6 +57,85 @@ def export(engine, query: str, path: str):
     return df
 
 
+def from_config(path: str):
+    """Build an engine from a JSON config and load its tables.
+
+    Config shape:
+        {"sources": [{"alias":"rh","type":"sqlite","path":"rh.db"}, ...],
+         "load":    [{"alias":"rh","table":"clients"}, ...]}
+    Source types: sqlite/csv/parquet/json/excel (field "path"),
+    postgres ("conninfo"), redis ("url").
+    """
+    import json
+    import bdata
+
+    cfg = json.load(open(path))
+    eng = bdata.Engine()
+    adders = {
+        "sqlite": lambda s: eng.add_sqlite(s["alias"], s["path"]),
+        "csv": lambda s: eng.add_csv(s["alias"], s["path"]),
+        "parquet": lambda s: eng.add_parquet(s["alias"], s["path"]),
+        "json": lambda s: eng.add_json(s["alias"], s["path"]),
+        "excel": lambda s: eng.add_excel(s["alias"], s["path"]),
+        "postgres": lambda s: eng.add_postgres(s["alias"], s["conninfo"]),
+        "redis": lambda s: eng.add_redis(s["alias"], s["url"]),
+    }
+    for s in cfg.get("sources", []):
+        adders[s["type"]](s)
+    for l in cfg.get("load", []):
+        eng.load(l["alias"], l["table"])
+    return eng
+
+
+def write_catalog(engine, path: str):
+    """Write the live catalog of an engine to a JSON file."""
+    import json
+
+    with open(path, "w") as f:
+        json.dump(catalog(engine), f, ensure_ascii=False, indent=2)
+
+
+def serve_explorer(engine, html_path: str, port: int = 8000):
+    """Serve the visual explorer wired to the engine's live catalog.
+
+    Starts a background HTTP server: `/` returns the explorer page and
+    `/catalog.json` the catalog snapshotted now. Returns the server;
+    call `.shutdown()` to stop it. Re-run to refresh the snapshot.
+    """
+    import http.server
+    import json
+    import socketserver
+    import threading
+
+    with open(html_path) as f:
+        html = f.read().encode("utf-8")
+    cat = json.dumps(catalog(engine), ensure_ascii=False).encode("utf-8")
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def _send(self, body, ctype):
+            self.send_response(200)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            if self.path.split("?")[0] in ("/", "/index.html", "/explorer.html"):
+                self._send(html, "text/html; charset=utf-8")
+            elif self.path.split("?")[0] == "/catalog.json":
+                self._send(cat, "application/json")
+            else:
+                self.send_response(404)
+                self.end_headers()
+
+    httpd = socketserver.TCPServer(("127.0.0.1", port), Handler)
+    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    return httpd
+
+
 def _infer_relations(tables):
     """Infer join relations by column-name heuristic.
 

@@ -131,6 +131,11 @@ impl Connector for PostgresConnector {
         Ok(self.run(&Self::build_sql(table, None, &[], Some(0)))?.schema())
     }
 
+    fn execute(&self, sql: &str) -> Result<u64> {
+        let mut c = self.client()?;
+        Ok(c.execute(sql, &[])?)
+    }
+
     fn scan_opts(
         &self,
         table: &str,

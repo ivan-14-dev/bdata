@@ -86,13 +86,19 @@ NDJSON, Excel (.xlsx) and Redis**, DataFusion federation (join across
 all of them), the PyO3 bridge, the Arrow hand-off to Polars/pandas
 (typed results), a **CLI REPL**, and **export** to
 CSV/Parquet/JSON/Excel. Projection + filter **pushdown** into SQL
-sources via a custom DataFusion `TableProvider`. Next: more NoSQL
-(MongoDB, Elasticsearch), write operations, persisted connection config.
+sources via a custom DataFusion `TableProvider`. **Guarded writes**
+(UPDATE/DELETE, read-only by default), **saved views**, **config-driven
+setup**, and the explorer **served live** off the engine's catalog.
+Next: more NoSQL (MongoDB, Elasticsearch) and advanced types
+(dates/decimals).
 
 Python API: `add_sqlite`, `add_postgres`, `add_csv`, `add_parquet`,
 `add_json`, `add_excel`, then `load(alias, table)` and `sql(...)` /
-`sql_ipc(...)`; `bdata_analysis.export(engine, sql, path)` writes a
-result to a file. CLI: `cargo run -p bdata-core --bin bdata`.
+`sql_ipc(...)`. Writes: `set_read_only(False)` then `execute(alias,
+sql)`; `create_view(name, sql)` for saved views.
+`bdata_analysis`: `export(engine, sql, path)`, `from_config(path)`,
+`serve_explorer(engine, html_path, port)` (wires the explorer to the
+live catalog). CLI: `cargo run -p bdata-core --bin bdata`.
 
 Visual explorer: `web/explorer.html` is a standalone, interactive graph
 of sources → tables → columns with the inferred cross-source relations.

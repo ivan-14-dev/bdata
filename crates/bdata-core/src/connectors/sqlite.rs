@@ -167,6 +167,11 @@ impl Connector for SqliteConnector {
         Ok(self.scan_cols(table, &cols, &[], Some(0))?.schema())
     }
 
+    fn execute(&self, sql: &str) -> Result<u64> {
+        let conn = self.conn()?;
+        Ok(conn.execute(sql, [])? as u64)
+    }
+
     fn scan_opts(
         &self,
         table: &str,

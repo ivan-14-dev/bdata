@@ -100,6 +100,21 @@ impl Engine {
         let bytes = self.inner.sql_ipc(&query).map_err(e2p)?;
         Ok(PyBytes::new(py, &bytes))
     }
+
+    /// Allow or forbid writes (forbidden by default).
+    fn set_read_only(&mut self, read_only: bool) {
+        self.inner.set_read_only(read_only);
+    }
+
+    /// Run a write statement against a source; returns affected rows.
+    fn execute(&self, alias: String, sql: String) -> PyResult<u64> {
+        self.inner.execute(&alias, &sql).map_err(e2p)
+    }
+
+    /// Save a reusable named view from a federated SQL query.
+    fn create_view(&self, name: String, sql: String) -> PyResult<()> {
+        self.inner.create_view(&name, &sql).map_err(e2p)
+    }
 }
 
 #[pymodule]

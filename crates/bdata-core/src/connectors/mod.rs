@@ -46,4 +46,12 @@ pub trait Connector: Send + Sync {
         let _ = (projection, filters, limit);
         self.scan(table)
     }
+
+    /// Execute a write statement (UPDATE/DELETE/INSERT) against the
+    /// source in its own dialect, returning the number of affected
+    /// rows. Default: refused (read-only source). Writes are additionally
+    /// gated by the engine's read-only switch.
+    fn execute(&self, _sql: &str) -> Result<u64> {
+        anyhow::bail!("connector {:?} does not support writes", self.name())
+    }
 }

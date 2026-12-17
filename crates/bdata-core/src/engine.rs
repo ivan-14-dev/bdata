@@ -24,6 +24,7 @@ pub struct FederationEngine {
     ctx: SessionContext,
     rt: Runtime,
     sources: HashMap<String, Arc<dyn Connector>>,
+    read_only: bool,
 }
 
 impl FederationEngine {
@@ -35,6 +36,37 @@ impl FederationEngine {
             ctx: SessionContext::new_with_config(config),
             rt: Runtime::new()?,
             sources: HashMap::new(),
+            read_only: true,
+        })
+    }
+
+    /// Allow or forbid write statements. Writes are forbidden by default.
+    pub fn set_read_only(&mut self, read_only: bool) {
+        self.read_only = read_only;
+    }
+
+    /// Run a write statement (UPDATE/DELETE/INSERT) against a source, in
+    /// its own SQL dialect. Refused while the engine is read-only.
+    pub fn execute(&self, alias: &str, sql: &str) -> Result<u64> {
+        if self.read_only {
+            anyhow::bail!("engine is read-only; call set_read_only(false) to allow writes");
+        }
+        let conn = self
+            .sources
+            .get(alias)
+            .ok_or_else(|| anyhow!("unknown source {alias:?}"))?;
+        conn.execute(sql)
+    }
+
+    /// Save a reusable named view defined by a federated SQL query.
+    pub fn create_view(&self, name: &str, sql: &str) -> Result<()> {
+        self.rt.block_on(async {
+            self.ctx
+                .sql(&format!("CREATE OR REPLACE VIEW \"{name}\" AS {sql}"))
+                .await?
+                .collect()
+                .await?;
+            Ok::<_, anyhow::Error>(())
         })
     }
 

@@ -281,7 +281,12 @@ document.getElementById("load").addEventListener("click",()=>{
   try{const c=JSON.parse(v);if(!c.tables)throw new Error("clé 'tables' manquante");setCatalog(c);}
   catch(err){alert("JSON invalide : "+err.message);}
 });
-setCatalog(DEMO);
+// Load a live catalog if served alongside (serve_explorer / catalog.json),
+// otherwise fall back to the embedded demo.
+fetch("catalog.json").then(r=>r.ok?r.json():Promise.reject()).then(c=>{
+  if(c&&Array.isArray(c.tables)&&c.tables.length){document.getElementById("json").value="";setCatalog(c);}
+  else setCatalog(DEMO);
+}).catch(()=>setCatalog(DEMO));
 window.addEventListener("resize",fit);
 </script>
 </body>
