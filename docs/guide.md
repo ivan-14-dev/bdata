@@ -66,6 +66,10 @@ devient la vue `alias_table`, interrogeable en SQL.
 | `add_json(alias, path)` | NDJSON | un objet JSON par ligne |
 | `add_excel(alias, path)` | Excel `.xlsx` | première feuille |
 | `add_redis(alias, url)` | Redis | tables = clés HASH `table:*` (champs = colonnes, `id` = suffixe) |
+| `add_mongo(alias, uri, db)` | MongoDB | tables = collections ; champs top-level = colonnes (type inféré) |
+| `add_elastic(alias, base_url)` | Elasticsearch | tables = index ; champs de `_source` = colonnes ; `match_all` plafonné à 10 000 hits |
+
+> MongoDB et Elasticsearch compilent et suivent le même modèle que les autres connecteurs, mais ne sont pas couverts par les tests automatiques (pas de serveur Mongo/ES dans l'environnement de CI).
 
 Les connecteurs fichiers exposent **une table** (le nom du fichier sans
 extension), renvoyé par `add_csv`/`add_parquet`/`add_json`/`add_excel`.

@@ -1,6 +1,8 @@
 //! The connector extension point — the heart of the open core.
 
+pub mod elastic;
 pub mod files;
+pub mod mongo;
 pub mod postgres;
 pub mod redis;
 pub mod sqlite;

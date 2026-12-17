@@ -21,7 +21,7 @@ features live in a separate package (`bdata-ee`).
 │  FederationEngine  (Apache DataFusion: planning, joins, SQL)            │
 │         ▲                                                               │
 │  Connector trait  ──▶  SQLite, PostgreSQL, CSV, Parquet, JSON, Excel,   │
-│                        Redis (built-in)                                 │
+│                        Redis, MongoDB, Elasticsearch (built-in)         │
 │                        Oracle / Snowflake… (proprietary, bdata-ee)      │
 └─────────────────────────────────────────────────────────────────────────┘
 ```
@@ -84,17 +84,18 @@ Results cross from Rust to Python as an **Arrow IPC stream**
 ## Status
 
 Working end-to-end: connectors for **SQLite, PostgreSQL, CSV, Parquet,
-NDJSON, Excel (.xlsx) and Redis**, DataFusion federation (join across
-all of them), the PyO3 bridge, the Arrow hand-off to Polars/pandas
-(typed results), a **CLI REPL**, and **export** to
-CSV/Parquet/JSON/Excel. Projection + filter **pushdown** into SQL
-sources via a custom DataFusion `TableProvider`. **Guarded writes**
+NDJSON, Excel (.xlsx) and Redis** (plus **MongoDB** and
+**Elasticsearch** connectors that compile but aren't covered by CI —
+no server in the test env), DataFusion federation (join across all of
+them), the PyO3 bridge, the Arrow hand-off to Polars/pandas (typed
+results), a **CLI REPL**, and **export** to CSV/Parquet/JSON/Excel.
+Projection + filter **pushdown** into SQL sources via a custom
+DataFusion `TableProvider`. **Guarded writes**
 (UPDATE/DELETE, read-only by default), **saved views**, **config-driven
 setup**, and the explorer **served live** off the engine's catalog.
 Typed Postgres (date → Date, timestamp/timestamptz → Timestamp, numeric
 → Float64). Pushdown covers `=`/`<`/`>`, `AND`/`OR`, `IN`, `LIKE`,
-`BETWEEN`, `IS NULL`, `NOT`. Next: more NoSQL (MongoDB, Elasticsearch),
-streaming for large results.
+`BETWEEN`, `IS NULL`, `NOT`. Next: streaming for large results.
 
 Python API: `add_sqlite`, `add_postgres`, `add_csv`, `add_parquet`,
 `add_json`, `add_excel`, then `load(alias, table)` and `sql(...)` /
