@@ -36,6 +36,27 @@ def to_pandas(engine, query: str):
     return reader.read_all().to_pandas()
 
 
+def export(engine, query: str, path: str):
+    """Run a federated query and write the result to a file.
+
+    Format is chosen from the extension: .csv, .parquet/.pq, .json
+    (NDJSON), .xlsx. Returns the Polars DataFrame that was written.
+    """
+    df = to_polars(engine, query)
+    ext = path.rsplit(".", 1)[-1].lower()
+    if ext == "csv":
+        df.write_csv(path)
+    elif ext in ("parquet", "pq"):
+        df.write_parquet(path)
+    elif ext in ("json", "ndjson", "jsonl"):
+        df.write_ndjson(path)
+    elif ext == "xlsx":
+        df.write_excel(path)
+    else:
+        raise ValueError(f"unsupported export extension: .{ext}")
+    return df
+
+
 def _infer_relations(tables):
     """Infer join relations by column-name heuristic.
 
