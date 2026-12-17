@@ -24,6 +24,7 @@ pub struct FederationEngine {
     ctx: SessionContext,
     rt: Runtime,
     sources: HashMap<String, Arc<dyn Connector>>,
+    loaded: HashMap<String, Vec<String>>,
     read_only: bool,
 }
 
@@ -36,8 +37,20 @@ impl FederationEngine {
             ctx: SessionContext::new_with_config(config),
             rt: Runtime::new()?,
             sources: HashMap::new(),
+            loaded: HashMap::new(),
             read_only: true,
         })
+    }
+
+    /// Remove a source and drop every view it had loaded.
+    pub fn remove_source(&mut self, alias: &str) -> Result<()> {
+        if let Some(views) = self.loaded.remove(alias) {
+            for v in views {
+                let _ = self.ctx.deregister_table(v.as_str());
+            }
+        }
+        self.sources.remove(alias);
+        Ok(())
     }
 
     /// Allow or forbid write statements. Writes are forbidden by default.
@@ -97,6 +110,7 @@ impl FederationEngine {
         let view = format!("{alias}_{table}");
         let provider = Arc::new(ConnectorTable::new(conn, table.to_string(), schema));
         self.ctx.register_table(view.clone(), provider)?;
+        self.loaded.entry(alias.to_string()).or_default().push(view.clone());
         Ok(view)
     }
 

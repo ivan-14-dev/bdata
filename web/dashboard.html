@@ -72,6 +72,16 @@
   table.grid th,table.grid td{border:1px solid var(--line);padding:6px 10px;text-align:left;white-space:nowrap}
   table.grid th{background:var(--head);position:sticky;top:0;font-weight:600}
   table.grid td{font-family:"JetBrains Mono",monospace;color:#d6d6d6}
+  table.grid td.editable{cursor:pointer}
+  table.grid td.editable:hover{background:#21352b;outline:1px solid var(--green)}
+  .rw{margin-left:auto;display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted);cursor:pointer}
+  .rw input{accent-color:var(--green)}
+  .addform{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:18px;display:flex;gap:10px;flex-wrap:wrap;align-items:flex-end}
+  .addform .f{display:flex;flex-direction:column;gap:4px;font-size:11px;color:var(--muted)}
+  .addform select,.addform input{background:var(--panel-2);border:1px solid var(--line);color:var(--ink);border-radius:7px;padding:7px 9px;font-size:13px;font-family:inherit;outline:none}
+  .addform select:focus,.addform input:focus{border-color:var(--green)}
+  .srccard .rm{margin-left:auto;background:none;border:none;color:var(--muted);cursor:pointer;font-size:16px;line-height:1}
+  .srccard .rm:hover{color:var(--red)}
   .colrow{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:7px;font-size:12.5px}
   .colrow:nth-child(odd){background:var(--panel-2)}
   .colrow .ty{color:var(--muted);font-family:"JetBrains Mono",monospace;margin-left:auto}
@@ -120,7 +130,8 @@
     <div class="foot">Fédération multi-bases</div>
   </nav>
   <main>
-    <div class="topbar"><h1 id="vtitle">Accueil</h1><span class="sub" id="vsub"></span></div>
+    <div class="topbar"><h1 id="vtitle">Accueil</h1><span class="sub" id="vsub"></span>
+      <label class="rw hidden" id="rwwrap" title="Autoriser UPDATE/DELETE"><input type="checkbox" id="rwtoggle"> écriture</label></div>
     <div class="content" id="content"></div>
   </main>
 </div>
@@ -155,7 +166,7 @@ const DEMO={
   ]
 };
 
-let CAT=DEMO, LIVE=false, colorOf={};
+let CAT=DEMO, LIVE=false, WRITES=false, colorOf={};
 const NAV=[["home","Accueil"],["source","Sources"],["table","Tables"],["sql","Éditeur SQL"],["schema","Schéma"]];
 let current="home";
 
@@ -164,11 +175,58 @@ function colors(){colorOf={};(CAT.sources||[]).forEach((s,i)=>colorOf[s.alias]=P
 function fksOf(t){const s=new Set();CAT.relations.forEach(r=>{if(r.from_view===t.view)s.add(r.from_col);});return s;}
 function pksOf(t){const s=new Set();t.columns.forEach(c=>{if(c.name==="id")s.add(c.name);});CAT.relations.forEach(r=>{if(r.to_view===t.view)s.add(r.to_col);});return s;}
 
-async function runQuery(sql){
-  const r=await fetch("query",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sql})});
-  const j=await r.json();
+async function runQuery(sql){ return post("query",{sql}); }
+async function post(route,body){
+  const r=await fetch(route,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  const j=await r.json().catch(()=>({}));
   if(!r.ok) throw new Error(j.error||("HTTP "+r.status));
-  return j; // {columns, rows}
+  return j;
+}
+async function reloadCatalog(){
+  try{const r=await fetch("catalog.json",{cache:"no-store"});if(r.ok){const c=await r.json();if(c&&c.tables){CAT=c;colors();}}}catch(e){}
+}
+function toCSV(cols,rows){
+  const q=s=>{s=s==null?"":String(s);return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;};
+  return [cols.map(q).join(","),...rows.map(r=>r.map(q).join(","))].join("\n");
+}
+function downloadCSV(cols,rows){
+  const blob=new Blob([toCSV(cols,rows)],{type:"text/csv"});
+  const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="bdata_export.csv";
+  document.body.appendChild(a);a.click();a.remove();
+}
+// Render a result grid with a toolbar (CSV / copy) and optional editable cells.
+function renderResult(container,cols,rows,edit){
+  if(!cols.length){container.innerHTML='<div class="msg">(aucune colonne)</div>';return;}
+  const bar=document.createElement("div");bar.className="sqlbar";bar.style.marginBottom="8px";
+  bar.innerHTML=`<span class="rowcount">${rows.length} ligne(s)</span>
+    <button class="chip" data-a="csv">⤓ CSV</button><button class="chip" data-a="copy">⧉ Copier</button>`;
+  const wrap=document.createElement("div");wrap.className="result";
+  const idIdx=edit?cols.indexOf(edit.idCol):-1;
+  wrap.innerHTML=`<table class="grid"><thead><tr>${cols.map(c=>`<th>${esc(c)}</th>`).join("")}</tr></thead>`+
+    `<tbody>${rows.map((r,ri)=>`<tr>${r.map((v,ci)=>`<td data-r="${ri}" data-c="${ci}"${edit&&ci!==idIdx&&idIdx>=0?' class="editable" title="double-clic pour éditer"':''}>${esc(v)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
+  container.innerHTML="";container.appendChild(bar);container.appendChild(wrap);
+  bar.querySelector('[data-a=csv]').onclick=()=>downloadCSV(cols,rows);
+  bar.querySelector('[data-a=copy]').onclick=()=>navigator.clipboard&&navigator.clipboard.writeText(toCSV(cols,rows));
+  if(edit&&idIdx>=0){
+    wrap.querySelectorAll("td.editable").forEach(td=>{
+      td.ondblclick=()=>{
+        const old=rows[+td.dataset.r][+td.dataset.c];
+        const inp=document.createElement("input");inp.value=old==null?"":old;
+        inp.style.cssText="width:100%;background:#141414;border:1px solid var(--green);color:var(--ink);font-family:inherit";
+        td.textContent="";td.appendChild(inp);inp.focus();
+        const commit=async(save)=>{
+          if(!save){td.textContent=esc(old);return;}
+          const nv=inp.value;const row=rows[+td.dataset.r];
+          try{
+            await post("update",{alias:edit.alias,table:edit.table,set_col:cols[+td.dataset.c],set_val:nv,id_col:edit.idCol,id_val:row[idIdx]});
+            row[+td.dataset.c]=nv;td.textContent=nv;
+          }catch(e){td.textContent=esc(old);alert("Échec de l'écriture : "+e.message);}
+        };
+        inp.onkeydown=e=>{if(e.key==="Enter")commit(true);if(e.key==="Escape")commit(false);};
+        inp.onblur=()=>commit(false);
+      };
+    });
+  }
 }
 
 function renderNav(){
@@ -199,15 +257,42 @@ function viewHome(c){
   c.innerHTML=`<div class="tiles">${tiles.map(([l,v,g])=>`<div class="tile"><div class="v ${g}">${v}</div><div class="l">${l}</div></div>`).join("")}</div>`+
     `<h2 class="sec">Sources</h2><div class="srcgrid">${CAT.sources.map(s=>srcCard(s.alias)).join("")}</div>`;
 }
-function srcCard(alias){
+function srcCard(alias,removable){
   const col=colorOf[alias]||"#888";
   const tbls=CAT.tables.filter(t=>t.source===alias);
-  return `<div class="srccard"><div class="h"><span class="dot" style="background:${col}22">${ic("source",col)}</span><span class="nm">${esc(alias)}</span></div>`+
+  const rm=(removable&&LIVE)?`<button class="rm" data-alias="${esc(alias)}" title="Supprimer la source">✕</button>`:"";
+  return `<div class="srccard"><div class="h"><span class="dot" style="background:${col}22">${ic("source",col)}</span><span class="nm">${esc(alias)}</span>${rm}</div>`+
     tbls.map(t=>`<div class="tbl"><span>${esc(t.table)}</span><span>${t.columns.length} col.</span></div>`).join("")+`</div>`;
 }
+const SRC_FIELDS={sqlite:["path"],csv:["path"],parquet:["path"],json:["path"],excel:["path"],postgres:["conninfo"],redis:["url"],mongo:["uri","db"],elastic:["base_url"]};
 function viewSources(c){
   setTitle("Sources", CAT.sources.length+" source(s)");
-  c.innerHTML=`<div class="srcgrid">${CAT.sources.map(s=>srcCard(s.alias)).join("")}</div>`;
+  const form=LIVE?`<div class="addform">
+      <div class="f">type<select id="asType">${Object.keys(SRC_FIELDS).map(t=>`<option>${t}</option>`).join("")}</select></div>
+      <div class="f">alias<input id="asAlias" placeholder="rh"></div>
+      <div id="asFields" style="display:flex;gap:10px"></div>
+      <button class="run" id="asAdd">Ajouter</button>
+      <span class="msg" id="asMsg"></span></div>`:
+      `<div class="msg">Mode démo — lance <code>serve_dashboard</code> pour ajouter/retirer des sources.</div>`;
+  c.innerHTML=form+`<div class="srcgrid" id="srcgrid">${CAT.sources.map(s=>srcCard(s.alias,true)).join("")}</div>`;
+  if(LIVE){
+    const fieldsFor=t=>SRC_FIELDS[t].map(f=>`<div class="f">${f}<input data-k="${f}" placeholder="${f}"></div>`).join("");
+    const typeSel=document.getElementById("asType"),fieldsBox=document.getElementById("asFields");
+    const renderFields=()=>fieldsBox.innerHTML=fieldsFor(typeSel.value);renderFields();
+    typeSel.onchange=renderFields;
+    document.getElementById("asAdd").onclick=async()=>{
+      const body={type:typeSel.value,alias:document.getElementById("asAlias").value.trim()};
+      if(!body.alias){document.getElementById("asMsg").textContent="alias requis";return;}
+      fieldsBox.querySelectorAll("input[data-k]").forEach(i=>body[i.dataset.k]=i.value.trim());
+      document.getElementById("asMsg").textContent="ajout…";
+      try{await post("add_source",body);await reloadCatalog();renderView();}
+      catch(e){document.getElementById("asMsg").textContent=e.message;}
+    };
+    c.querySelectorAll(".srccard .rm").forEach(b=>b.onclick=async()=>{
+      if(!confirm("Supprimer la source "+b.dataset.alias+" ?"))return;
+      try{await post("remove_source",{alias:b.dataset.alias});await reloadCatalog();renderView();}catch(e){alert(e.message);}
+    });
+  }
 }
 
 function viewTables(c){
@@ -238,7 +323,13 @@ function showTable(view){
   const b=document.getElementById("prev");
   if(b)b.onclick=async()=>{
     const out=document.getElementById("prevout");out.innerHTML='<div class="msg">Chargement…</div>';
-    try{const j=await runQuery(`SELECT * FROM ${view} LIMIT 100`);out.innerHTML=grid(j.columns,j.rows);}
+    try{
+      const j=await runQuery(`SELECT * FROM ${view} LIMIT 100`);
+      const hasId=t.columns.some(c=>c.name==="id");
+      const edit=(WRITES&&hasId)?{alias:t.source,table:t.table,idCol:"id"}:null;
+      renderResult(out,j.columns,j.rows,edit);
+      if(WRITES&&hasId){const h=document.createElement("div");h.className="msg";h.textContent="Écriture activée : double-clic sur une cellule pour la modifier.";out.appendChild(h);}
+    }
     catch(e){out.innerHTML=`<div class="msg err">${esc(e.message)}</div>`;}
   };
 }
@@ -259,14 +350,16 @@ function viewSql(c){
     <div class="sqlbar"><button class="run" id="runbtn" ${LIVE?"":"disabled"}>Exécuter ▸</button>
       ${examples.map(q=>`<span class="chip" data-q="${esc(q)}">${esc(q.length>42?q.slice(0,42)+"…":q)}</span>`).join("")}
       ${LIVE?"":'<span class="msg">lance <code>serve_dashboard(engine, "web/dashboard.html")</code></span>'}</div>
-    <div class="result" id="sqlout"><div class="msg">Les résultats s'affichent ici.</div></div>
+    <div id="sqlout" style="flex:1;overflow:auto"><div class="msg">Les résultats s'affichent ici.</div></div>
   </div>`;
   c.querySelectorAll(".chip").forEach(ch=>ch.onclick=()=>{document.getElementById("sql").value=ch.dataset.q;});
   const rb=document.getElementById("runbtn");
   if(rb)rb.onclick=async()=>{
     const out=document.getElementById("sqlout");const sql=document.getElementById("sql").value;
     out.innerHTML='<div class="msg">Exécution…</div>';
-    try{const j=await runQuery(sql);out.innerHTML=j.columns.length?grid(j.columns,j.rows).replace('<div class="result">','<div>').replace('</div><div class="rowcount">','<div class="rowcount">'):'<div class="msg">(ok)</div>';}
+    try{const j=await runQuery(sql);
+      if(j.columns.length)renderResult(out,j.columns,j.rows,null);
+      else out.innerHTML='<div class="msg">(ok)</div>';}
     catch(e){out.innerHTML=`<div class="msg err">${esc(e.message)}</div>`;}
   };
 }
@@ -322,6 +415,14 @@ async function boot(){
     if(r.ok){const c=await r.json();if(c&&Array.isArray(c.tables)&&c.tables.length){CAT=c;LIVE=true;}}
   }catch(e){/* standalone / artifact: stay in demo */}
   const m=document.getElementById("mode");m.textContent=LIVE?"live":"démo";m.classList.toggle("live",LIVE);
+  if(LIVE){
+    const wrap=document.getElementById("rwwrap"),tg=document.getElementById("rwtoggle");
+    wrap.classList.remove("hidden");
+    tg.onchange=async()=>{
+      try{await post("set_read_only",{read_only:!tg.checked});WRITES=tg.checked;renderView();}
+      catch(e){tg.checked=!tg.checked;alert(e.message);}
+    };
+  }
   colors();renderNav();renderView();
 }
 boot();

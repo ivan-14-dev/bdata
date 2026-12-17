@@ -174,22 +174,90 @@ def serve_dashboard(engine, html_path: str, port: int = 8000):
             else:
                 self._send(404, b"not found", "text/plain")
 
-        def do_POST(self):
-            if self.path.split("?")[0] != "/query":
-                self._send(404, b"not found", "text/plain")
-                return
+        def _json_body(self):
             length = int(self.headers.get("Content-Length", 0))
             raw = self.rfile.read(length) if length else b"{}"
+            return json.loads(raw or b"{}")
+
+        def do_POST(self):
+            route = self.path.split("?")[0]
             try:
-                sql = json.loads(raw or b"{}").get("sql", "")
-                cols, rows = engine.sql(sql)
-                body = json.dumps({"columns": list(cols), "rows": rows}).encode("utf-8")
-                self._send(200, body, "application/json")
+                payload = self._json_body()
+                if route == "/query":
+                    cols, rows = engine.sql(payload.get("sql", ""))
+                    result = {"columns": list(cols), "rows": rows}
+                elif route == "/set_read_only":
+                    engine.set_read_only(bool(payload.get("read_only", True)))
+                    result = {"ok": True}
+                elif route == "/remove_source":
+                    engine.remove_source(payload["alias"])
+                    result = {"ok": True}
+                elif route == "/add_source":
+                    _add_source(engine, payload)
+                    result = {"ok": True}
+                elif route == "/update":
+                    _update_cell(engine, payload)
+                    result = {"ok": True}
+                else:
+                    self._send(404, b"not found", "text/plain")
+                    return
+                self._send(200, json.dumps(result).encode("utf-8"), "application/json")
             except Exception as exc:  # surface the engine error to the UI
-                body = json.dumps({"error": str(exc)}).encode("utf-8")
-                self._send(400, body, "application/json")
+                self._send(400, json.dumps({"error": str(exc)}).encode("utf-8"), "application/json")
 
     return socketserver.TCPServer(("127.0.0.1", port), Handler)
+
+
+def _add_source(engine, p):
+    """Register a source from a dashboard payload, then load its tables."""
+    t, alias = p["type"], p["alias"]
+    if t == "sqlite":
+        engine.add_sqlite(alias, p["path"])
+    elif t == "csv":
+        engine.add_csv(alias, p["path"])
+    elif t == "parquet":
+        engine.add_parquet(alias, p["path"])
+    elif t == "json":
+        engine.add_json(alias, p["path"])
+    elif t == "excel":
+        engine.add_excel(alias, p["path"])
+    elif t == "postgres":
+        engine.add_postgres(alias, p["conninfo"])
+    elif t == "redis":
+        engine.add_redis(alias, p["url"])
+    elif t == "mongo":
+        engine.add_mongo(alias, p["uri"], p["db"])
+    elif t == "elastic":
+        engine.add_elastic(alias, p["base_url"])
+    else:
+        raise ValueError(f"unknown source type: {t}")
+    for a, tables in engine.sources():
+        if a == alias:
+            for table in tables:
+                engine.load(alias, table)
+
+
+def _sql_literal(v):
+    if isinstance(v, bool):
+        return "TRUE" if v else "FALSE"
+    if isinstance(v, (int, float)):
+        return str(v)
+    s = str(v)
+    try:  # numeric string stays unquoted
+        float(s)
+        return s
+    except ValueError:
+        return "'" + s.replace("'", "''") + "'"
+
+
+def _update_cell(engine, p):
+    """Apply a single-cell UPDATE to a source table (enables writes)."""
+    engine.set_read_only(False)
+    sql = (
+        f'UPDATE "{p["table"]}" SET "{p["set_col"]}" = {_sql_literal(p["set_val"])} '
+        f'WHERE "{p["id_col"]}" = {_sql_literal(p["id_val"])}'
+    )
+    engine.execute(p["alias"], sql)
 
 
 def _infer_relations(tables):

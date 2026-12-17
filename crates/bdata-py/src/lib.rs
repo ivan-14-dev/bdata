@@ -99,6 +99,11 @@ impl Engine {
         self.inner.sources().map_err(e2p)
     }
 
+    /// Remove a source and drop the views it had loaded.
+    fn remove_source(&mut self, alias: String) -> PyResult<()> {
+        self.inner.remove_source(&alias).map_err(e2p)
+    }
+
     /// Materialise one source table for querying; returns the view name.
     fn load(&mut self, alias: String, table: String) -> PyResult<String> {
         self.inner.load(&alias, &table).map_err(e2p)
