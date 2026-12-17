@@ -17,8 +17,9 @@ use std::sync::Arc;
 use anyhow::Result;
 use datafusion::arrow::array::{
     ArrayRef, BooleanBuilder, Date32Builder, Float64Builder, Int64Builder, StringBuilder,
+    TimestampMicrosecondBuilder,
 };
-use datafusion::arrow::datatypes::{DataType, Field, Schema};
+use datafusion::arrow::datatypes::{DataType, Field, Schema, TimeUnit};
 use datafusion::arrow::record_batch::RecordBatch;
 
 /// A single source-agnostic cell value.
@@ -31,6 +32,8 @@ pub enum Value {
     Bool(bool),
     /// Days since the Unix epoch (Arrow Date32).
     Date(i32),
+    /// Microseconds since the Unix epoch (Arrow Timestamp, UTC-naive).
+    Timestamp(i64),
 }
 
 /// A logical column type. Maps to exactly one Arrow `DataType`.
@@ -41,6 +44,7 @@ pub enum LType {
     Text,
     Bool,
     Date,
+    Timestamp,
 }
 
 impl LType {
@@ -51,6 +55,7 @@ impl LType {
             LType::Text => DataType::Utf8,
             LType::Bool => DataType::Boolean,
             LType::Date => DataType::Date32,
+            LType::Timestamp => DataType::Timestamp(TimeUnit::Microsecond, None),
         }
     }
 }
@@ -61,6 +66,7 @@ enum ColBuilder {
     Text(StringBuilder),
     Bool(BooleanBuilder),
     Date(Date32Builder),
+    Ts(TimestampMicrosecondBuilder),
 }
 
 impl ColBuilder {
@@ -71,6 +77,7 @@ impl ColBuilder {
             LType::Text => ColBuilder::Text(StringBuilder::new()),
             LType::Bool => ColBuilder::Bool(BooleanBuilder::new()),
             LType::Date => ColBuilder::Date(Date32Builder::new()),
+            LType::Timestamp => ColBuilder::Ts(TimestampMicrosecondBuilder::new()),
         }
     }
 
@@ -97,6 +104,7 @@ impl ColBuilder {
                 Value::Float(x) => b.append_value(x.to_string()),
                 Value::Bool(x) => b.append_value(x.to_string()),
                 Value::Date(d) => b.append_value(d.to_string()),
+                Value::Timestamp(t) => b.append_value(t.to_string()),
                 Value::Null => b.append_null(),
             },
             ColBuilder::Bool(b) => match v {
@@ -109,6 +117,11 @@ impl ColBuilder {
                 Value::Int(x) => b.append_value(x as i32),
                 _ => b.append_null(),
             },
+            ColBuilder::Ts(b) => match v {
+                Value::Timestamp(t) => b.append_value(t),
+                Value::Int(x) => b.append_value(x),
+                _ => b.append_null(),
+            },
         }
     }
 
@@ -119,6 +132,7 @@ impl ColBuilder {
             ColBuilder::Text(b) => Arc::new(b.finish()),
             ColBuilder::Bool(b) => Arc::new(b.finish()),
             ColBuilder::Date(b) => Arc::new(b.finish()),
+            ColBuilder::Ts(b) => Arc::new(b.finish()),
         }
     }
 }

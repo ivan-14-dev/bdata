@@ -113,10 +113,17 @@ impl TableProvider for ConnectorTable {
             .map(|idx| idx.iter().map(|&i| self.schema.field(i).name().clone()).collect());
         let sql_filters: Vec<String> = filters.iter().filter_map(expr_to_sql).collect();
 
-        let batch = self
-            .conn
-            .scan_opts(&self.table, names.as_deref(), &sql_filters, limit)
-            .map_err(|e| DataFusionError::External(e.into()))?;
+        // Connectors are synchronous (and some, like Postgres, spin their
+        // own runtime), so run the scan on a blocking thread rather than
+        // on the async executor that drives this query.
+        let conn = self.conn.clone();
+        let table = self.table.clone();
+        let batch = tokio::task::spawn_blocking(move || {
+            conn.scan_opts(&table, names.as_deref(), &sql_filters, limit)
+        })
+        .await
+        .map_err(|e| DataFusionError::External(Box::new(e)))?
+        .map_err(|e| DataFusionError::External(e.into()))?;
 
         // Project to exactly the requested columns, in order, so the
         // plan's schema matches whatever the connector returned.

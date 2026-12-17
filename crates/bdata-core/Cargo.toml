@@ -12,10 +12,12 @@ name = "bdata_core"
 anyhow = "1.0.105"
 async-trait = "0.1.92"
 calamine = "0.40.0"
+chrono = "0.4.46"
 datafusion = "56.0.0"
-postgres = "0.19.15"
+postgres = { version = "0.19.15", features = ["with-chrono-0_4"] }
 redis = "1.8.5"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
+rust_decimal = { version = "1.43.0", features = ["db-postgres"] }
 tokio = { version = "1.54.2", features = ["rt-multi-thread"] }
 
 [dev-dependencies]

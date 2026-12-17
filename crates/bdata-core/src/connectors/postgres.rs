@@ -2,16 +2,19 @@
 //! pushdown. Row building goes through the shared [`crate::rowset`].
 
 use anyhow::Result;
+use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
 use datafusion::arrow::datatypes::SchemaRef;
 use datafusion::arrow::record_batch::RecordBatch;
 use postgres::types::Type;
 use postgres::{Client, NoTls};
+use rust_decimal::prelude::ToPrimitive;
+use rust_decimal::Decimal;
 
 use super::Connector;
 use crate::rowset::{LType, TableBuilder, Value};
 
 #[derive(Clone, Copy)]
-enum RK { I16, I32, I64, F32, F64, Bool, Text }
+enum RK { I16, I32, I64, F32, F64, Bool, Date, Ts, TsTz, Numeric, Text }
 
 fn kind_of(ty: &Type) -> RK {
     if ty == &Type::INT2 { RK::I16 }
@@ -20,14 +23,20 @@ fn kind_of(ty: &Type) -> RK {
     else if ty == &Type::FLOAT4 { RK::F32 }
     else if ty == &Type::FLOAT8 { RK::F64 }
     else if ty == &Type::BOOL { RK::Bool }
+    else if ty == &Type::DATE { RK::Date }
+    else if ty == &Type::TIMESTAMP { RK::Ts }
+    else if ty == &Type::TIMESTAMPTZ { RK::TsTz }
+    else if ty == &Type::NUMERIC { RK::Numeric }
     else { RK::Text }
 }
 
 fn ltype(rk: RK) -> LType {
     match rk {
         RK::I16 | RK::I32 | RK::I64 => LType::Int,
-        RK::F32 | RK::F64 => LType::Float,
+        RK::F32 | RK::F64 | RK::Numeric => LType::Float,
         RK::Bool => LType::Bool,
+        RK::Date => LType::Date,
+        RK::Ts | RK::TsTz => LType::Timestamp,
         RK::Text => LType::Text,
     }
 }
@@ -68,6 +77,19 @@ impl PostgresConnector {
                     RK::F32 => row.try_get::<_, Option<f32>>(i)?.map(|x| Value::Float(x as f64)).unwrap_or(Value::Null),
                     RK::F64 => row.try_get::<_, Option<f64>>(i)?.map(Value::Float).unwrap_or(Value::Null),
                     RK::Bool => row.try_get::<_, Option<bool>>(i)?.map(Value::Bool).unwrap_or(Value::Null),
+                    RK::Date => match row.try_get::<_, Option<NaiveDate>>(i)? {
+                        Some(d) => {
+                            let epoch = NaiveDate::from_ymd_opt(1970, 1, 1).unwrap();
+                            Value::Date((d - epoch).num_days() as i32)
+                        }
+                        None => Value::Null,
+                    },
+                    RK::Ts => row.try_get::<_, Option<NaiveDateTime>>(i)?.map(|dt| Value::Timestamp(dt.and_utc().timestamp_micros())).unwrap_or(Value::Null),
+                    RK::TsTz => row.try_get::<_, Option<DateTime<Utc>>>(i)?.map(|dt| Value::Timestamp(dt.timestamp_micros())).unwrap_or(Value::Null),
+                    RK::Numeric => match row.try_get::<_, Option<Decimal>>(i)? {
+                        Some(n) => n.to_f64().map(Value::Float).unwrap_or(Value::Null),
+                        None => Value::Null,
+                    },
                     RK::Text => match row.try_get::<_, Option<String>>(i) { Ok(Some(s)) => Value::Text(s), _ => Value::Null },
                 };
                 builder.push_cell(i, v);

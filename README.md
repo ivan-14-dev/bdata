@@ -91,8 +91,9 @@ CSV/Parquet/JSON/Excel. Projection + filter **pushdown** into SQL
 sources via a custom DataFusion `TableProvider`. **Guarded writes**
 (UPDATE/DELETE, read-only by default), **saved views**, **config-driven
 setup**, and the explorer **served live** off the engine's catalog.
-Next: more NoSQL (MongoDB, Elasticsearch) and advanced types
-(dates/decimals).
+Typed Postgres (date → Date, timestamp/timestamptz → Timestamp, numeric
+→ Float64). Next: more NoSQL (MongoDB, Elasticsearch) and richer
+pushdown (IN/LIKE/BETWEEN).
 
 Python API: `add_sqlite`, `add_postgres`, `add_csv`, `add_parquet`,
 `add_json`, `add_excel`, then `load(alias, table)` and `sql(...)` /
