@@ -88,6 +88,11 @@ filter pushdown, more connectors (NoSQL), and the visual explorer.
 Python API: `add_sqlite`, `add_postgres`, `add_csv`, `add_parquet`,
 then `load(alias, table)` and `sql(...)` / `sql_ipc(...)`.
 
+Visual explorer: `web/explorer.html` is a standalone, interactive graph
+of sources → tables → columns with the inferred cross-source relations.
+Feed it a live catalog with `bdata_analysis.catalog(engine)` (uses
+`information_schema`), paste the JSON into the explorer, or use its demo.
+
 ## License
 
 GNU Affero General Public License v3.0 or later. See `LICENSE`.

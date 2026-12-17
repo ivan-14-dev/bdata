@@ -34,3 +34,67 @@ def to_pandas(engine, query: str):
     data = engine.sql_ipc(query)
     reader = ipc.open_stream(io.BytesIO(data))
     return reader.read_all().to_pandas()
+
+
+def _infer_relations(tables):
+    """Infer join relations by column-name heuristic.
+
+    A column `X_id` in one table is linked to an `id` column of a table
+    whose name matches `X` (singular or plural).
+    """
+    by_name = {t["table"]: t for t in tables}
+    relations = []
+    for t in tables:
+        colnames = {c["name"] for c in t["columns"]}
+        for col in colnames:
+            if col.endswith("_id") and col != "id":
+                base = col[:-3]
+                for cand in (base, base + "s", base.rstrip("s")):
+                    target = by_name.get(cand)
+                    if target and target is not t and any(
+                        c["name"] == "id" for c in target["columns"]
+                    ):
+                        relations.append({
+                            "from_view": t["view"], "from_col": col,
+                            "to_view": target["view"], "to_col": "id",
+                        })
+                        break
+    return relations
+
+
+def catalog(engine) -> dict:
+    """Build a catalog of loaded sources/tables/columns + inferred
+    relations, ready for the visual explorer (JSON-serialisable).
+
+    Call it after `load(...)`-ing the tables you want to explore.
+    """
+    source_of = {}
+    aliases = []
+    for alias, tables in engine.sources():
+        aliases.append(alias)
+        for table in tables:
+            source_of[f"{alias}_{table}"] = (alias, table)
+
+    cols, rows = engine.sql(
+        "SELECT table_name, column_name, data_type "
+        "FROM information_schema.columns "
+        "WHERE table_schema NOT IN ('information_schema') "
+        "ORDER BY table_name, ordinal_position"
+    )
+    idx = {name: i for i, name in enumerate(cols)}
+    tables = {}
+    for r in rows:
+        view = r[idx["table_name"]]
+        if view not in source_of:
+            continue  # skip system tables
+        alias, table = source_of[view]
+        tables.setdefault(view, {
+            "view": view, "source": alias, "table": table, "columns": [],
+        })["columns"].append({"name": r[idx["column_name"]], "type": r[idx["data_type"]]})
+
+    table_list = list(tables.values())
+    return {
+        "sources": [{"alias": a} for a in sorted(aliases)],
+        "tables": table_list,
+        "relations": _infer_relations(table_list),
+    }

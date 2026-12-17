@@ -12,7 +12,7 @@ use datafusion::arrow::datatypes::Schema;
 use datafusion::arrow::ipc::writer::StreamWriter;
 use datafusion::arrow::util::display::{ArrayFormatter, FormatOptions};
 use datafusion::datasource::MemTable;
-use datafusion::prelude::SessionContext;
+use datafusion::prelude::{SessionConfig, SessionContext};
 use tokio::runtime::Runtime;
 
 use crate::connectors::Connector;
@@ -28,8 +28,11 @@ pub struct FederationEngine {
 
 impl FederationEngine {
     pub fn new() -> Result<Self> {
+        // Enable information_schema so callers (and the visual explorer)
+        // can introspect loaded tables and columns via SQL.
+        let config = SessionConfig::new().with_information_schema(true);
         Ok(Self {
-            ctx: SessionContext::new(),
+            ctx: SessionContext::new_with_config(config),
             rt: Runtime::new()?,
             sources: HashMap::new(),
         })

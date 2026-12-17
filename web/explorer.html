@@ -1,0 +1,297 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BDATA — Explorateur</title>
+<meta name="claude:search" content="Explorateur visuel de bases de données pour l'outil BDATA. Affiche les sources, leurs tables et les colonnes typées sous forme de graphe interactif, avec les relations (clés étrangères) inférées entre tables de sources différentes. On déplace les tables, on zoome, on recherche une colonne, et on peut charger son propre catalogue JSON. Ressemble à un diagramme entité-association ou à un schéma de base de données.">
+<style>
+  :root{
+    --bg:#0f1117; --panel:#161922; --panel-2:#1d2130; --line:#2a2f3e;
+    --ink:#e6e9f0; --muted:#9aa3b5; --accent:#5b8cff; --edge:#5566aa;
+    --radius:10px; --shadow:0 6px 20px rgba(0,0,0,.35);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--ink)}
+  #app{display:flex;height:100vh;overflow:hidden}
+
+  /* Sidebar */
+  aside{width:300px;flex:0 0 300px;background:var(--panel);border-right:1px solid var(--line);
+    display:flex;flex-direction:column;overflow:hidden}
+  aside header{padding:16px;border-bottom:1px solid var(--line)}
+  aside header h1{margin:0;font-size:16px;letter-spacing:.3px}
+  aside header p{margin:4px 0 0;font-size:12px;color:var(--muted)}
+  .section{padding:14px 16px;border-bottom:1px solid var(--line)}
+  .section h2{margin:0 0 10px;font-size:11px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+  input[type=search],textarea{width:100%;background:var(--panel-2);border:1px solid var(--line);
+    color:var(--ink);border-radius:8px;padding:8px 10px;font-size:13px;outline:none}
+  input[type=search]:focus,textarea:focus{border-color:var(--accent)}
+  textarea{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:11px;min-height:80px;resize:vertical}
+  .row{display:flex;gap:8px;align-items:center;margin-top:8px}
+  button{background:var(--panel-2);border:1px solid var(--line);color:var(--ink);
+    border-radius:8px;padding:7px 11px;font-size:12px;cursor:pointer}
+  button:hover{border-color:var(--accent)}
+  label.chk{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted);cursor:pointer}
+  .legend{display:flex;flex-direction:column;gap:6px}
+  .legend .item{display:flex;align-items:center;gap:8px;font-size:13px}
+  .dot{width:11px;height:11px;border-radius:3px;flex:0 0 11px}
+  .detail{flex:1 1 auto;overflow:auto;padding:14px 16px}
+  .detail .empty{color:var(--muted);font-size:13px;line-height:1.5}
+  .detail .tname{font-size:15px;font-weight:600;margin:0 0 2px}
+  .detail .tsrc{font-size:12px;color:var(--muted);margin:0 0 12px}
+  .col{display:flex;justify-content:space-between;padding:6px 8px;border-radius:6px;font-size:12px}
+  .col:nth-child(odd){background:var(--panel-2)}
+  .col .ty{color:var(--muted);font-family:ui-monospace,monospace}
+  .col.key .nm::after{content:" ⚷";color:var(--accent)}
+
+  /* Canvas */
+  main{flex:1 1 auto;position:relative;overflow:hidden}
+  svg{width:100%;height:100%;display:block;cursor:grab;touch-action:none}
+  svg.panning{cursor:grabbing}
+  .edge{fill:none;stroke:var(--edge);stroke-width:1.6;opacity:.55}
+  .edge.hi{stroke:var(--accent);stroke-width:2.4;opacity:1}
+  .node{cursor:grab}
+  .node .card{fill:var(--panel-2);stroke:var(--line);stroke-width:1.2;rx:10}
+  .node.sel .card{stroke:var(--accent);stroke-width:2}
+  .node.dim{opacity:.25}
+  .node .bar{rx:10}
+  .node .title{font-size:13px;font-weight:600;fill:#fff}
+  .node .src{font-size:10px;fill:rgba(255,255,255,.75)}
+  .node .cname{font-size:11px;fill:var(--ink)}
+  .node .ctype{font-size:10px;fill:var(--muted);font-family:ui-monospace,monospace}
+  .hint{position:absolute;left:14px;bottom:12px;font-size:11px;color:var(--muted);
+    background:rgba(0,0,0,.3);padding:6px 10px;border-radius:8px;pointer-events:none}
+  .tip{position:absolute;pointer-events:none;background:#000;border:1px solid var(--line);
+    color:var(--ink);font-size:11px;padding:5px 8px;border-radius:6px;opacity:0;transition:opacity .1s}
+</style>
+</head>
+<body>
+<div id="app">
+  <aside>
+    <header>
+      <h1>BDATA · Explorateur</h1>
+      <p>Sources, tables et relations croisées</p>
+    </header>
+    <div class="section">
+      <h2>Recherche</h2>
+      <input type="search" id="search" placeholder="table ou colonne…" autocomplete="off">
+      <label class="chk" style="margin-top:10px"><input type="checkbox" id="showRel" checked> Afficher les relations</label>
+      <div class="row"><button id="reset">Réorganiser</button><button id="fit">Recadrer</button></div>
+    </div>
+    <div class="section">
+      <h2>Sources</h2>
+      <div class="legend" id="legend"></div>
+    </div>
+    <div class="section">
+      <h2>Charger un catalogue</h2>
+      <textarea id="json" placeholder='Colle ici la sortie de catalog(engine)…'></textarea>
+      <div class="row"><button id="load">Charger</button><button id="demo">Démo</button></div>
+    </div>
+    <div class="detail" id="detail">
+      <p class="empty">Clique sur une table pour voir ses colonnes et ses relations.</p>
+    </div>
+  </aside>
+  <main>
+    <svg id="svg"><g id="viewport"><g id="edges"></g><g id="nodes"></g></g></svg>
+    <div class="hint">Glisser une table pour la déplacer · fond pour naviguer · molette pour zoomer</div>
+    <div class="tip" id="tip"></div>
+  </main>
+</div>
+<script>
+"use strict";
+const PALETTE = ["#5b8cff","#36c5a3","#f2a65a","#d96bd1","#e05b6a","#6bd1a0","#b08bff"];
+const DEMO = {
+  sources:[{alias:"rh"},{alias:"ventes"},{alias:"pg"}],
+  tables:[
+    {view:"rh_clients",source:"rh",table:"clients",columns:[{name:"id",type:"Int64"},{name:"nom",type:"Utf8"},{name:"ville",type:"Utf8"}]},
+    {view:"rh_employes",source:"rh",table:"employes",columns:[{name:"id",type:"Int64"},{name:"nom",type:"Utf8"},{name:"service",type:"Utf8"}]},
+    {view:"ventes_commandes",source:"ventes",table:"commandes",columns:[{name:"id",type:"Int64"},{name:"client_id",type:"Int64"},{name:"produit_id",type:"Int64"},{name:"montant",type:"Float64"},{name:"date",type:"Utf8"}]},
+    {view:"ventes_produits",source:"ventes",table:"produits",columns:[{name:"id",type:"Int64"},{name:"ref",type:"Utf8"},{name:"prix",type:"Float64"}]},
+    {view:"pg_factures",source:"pg",table:"factures",columns:[{name:"id",type:"Int64"},{name:"commande_id",type:"Int64"},{name:"statut",type:"Utf8"},{name:"total",type:"Float64"}]}
+  ],
+  relations:[
+    {from_view:"ventes_commandes",from_col:"client_id",to_view:"rh_clients",to_col:"id"},
+    {from_view:"ventes_commandes",from_col:"produit_id",to_view:"ventes_produits",to_col:"id"},
+    {from_view:"pg_factures",from_col:"commande_id",to_view:"ventes_commandes",to_col:"id"}
+  ]
+};
+
+const svg = document.getElementById("svg");
+const vp = document.getElementById("viewport");
+const gEdges = document.getElementById("edges");
+const gNodes = document.getElementById("nodes");
+const tip = document.getElementById("tip");
+const SVGNS = "http://www.w3.org/2000/svg";
+
+let cat, colorOf = {}, pos = {}, selected = null;
+let view = {x:40,y:20,k:1};
+const NODE_W = 190, ROW_H = 20, HEAD_H = 34, PAD = 8;
+
+function nodeHeight(t){ return HEAD_H + t.columns.length*ROW_H + PAD; }
+function fkCols(t){ // columns that look like a foreign/primary key
+  const s=new Set(); cat.relations.forEach(r=>{ if(r.from_view===t.view) s.add(r.from_col); if(r.to_view===t.view) s.add(r.to_col); });
+  return s;
+}
+
+function setCatalog(c){
+  cat = c;
+  colorOf = {};
+  (c.sources||[]).forEach((s,i)=> colorOf[s.alias]=PALETTE[i%PALETTE.length]);
+  c.tables.forEach(t=>{ if(!colorOf[t.source]) colorOf[t.source]=PALETTE[Object.keys(colorOf).length%PALETTE.length]; });
+  layout();
+  renderLegend();
+  selected=null; renderDetail();
+  render();
+  fit();
+}
+
+function layout(){
+  const order = Object.keys(colorOf);
+  const perSrc = {}; pos = {};
+  cat.tables.forEach(t=>{
+    const si = order.indexOf(t.source); perSrc[t.source]=(perSrc[t.source]||0);
+    const x = 60 + si*(NODE_W+90);
+    let y = 40; for(let k=0;k<perSrc[t.source];k++){ /* stack handled below */ }
+    pos[t.view] = {x, y:0, _si:si};
+    perSrc[t.source]++;
+  });
+  // stack vertically within each source lane
+  const yBySrc={};
+  cat.tables.forEach(t=>{
+    yBySrc[t.source]=(yBySrc[t.source]==null?40:yBySrc[t.source]);
+    pos[t.view].y = yBySrc[t.source];
+    yBySrc[t.source]+= nodeHeight(t)+34;
+  });
+}
+
+function renderLegend(){
+  const el=document.getElementById("legend"); el.innerHTML="";
+  Object.entries(colorOf).forEach(([a,c])=>{
+    const d=document.createElement("div"); d.className="item";
+    d.innerHTML=`<span class="dot" style="background:${c}"></span>${a}`;
+    el.appendChild(d);
+  });
+}
+
+function anchor(t){ const p=pos[t.view]; return {x:p.x+NODE_W/2, y:p.y+nodeHeight(t)/2, p}; }
+function byView(v){ return cat.tables.find(t=>t.view===v); }
+
+function render(){
+  vp.setAttribute("transform",`translate(${view.x},${view.y}) scale(${view.k})`);
+  // edges
+  gEdges.innerHTML="";
+  if(document.getElementById("showRel").checked){
+    cat.relations.forEach(r=>{
+      const a=byView(r.from_view), b=byView(r.to_view); if(!a||!b) return;
+      const pa=pos[a.view], pb=pos[b.view];
+      const x1=pa.x+NODE_W/2, y1=pa.y+nodeHeight(a)/2;
+      const x2=pb.x+NODE_W/2, y2=pb.y+nodeHeight(b)/2;
+      const mx=(x1+x2)/2;
+      const path=document.createElementNS(SVGNS,"path");
+      path.setAttribute("d",`M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`);
+      path.setAttribute("class","edge"+(selected&&(selected===r.from_view||selected===r.to_view)?" hi":""));
+      path.addEventListener("mousemove",e=>showTip(e,`${r.from_view}.${r.from_col} → ${r.to_view}.${r.to_col}`));
+      path.addEventListener("mouseleave",hideTip);
+      gEdges.appendChild(path);
+    });
+  }
+  // nodes
+  gNodes.innerHTML="";
+  const q=(document.getElementById("search").value||"").trim().toLowerCase();
+  const neigh=new Set();
+  if(selected){ neigh.add(selected); cat.relations.forEach(r=>{ if(r.from_view===selected)neigh.add(r.to_view); if(r.to_view===selected)neigh.add(r.from_view); }); }
+  cat.tables.forEach(t=>{
+    const p=pos[t.view], h=nodeHeight(t), col=colorOf[t.source]||"#888", keys=fkCols(t);
+    const g=document.createElementNS(SVGNS,"g");
+    g.setAttribute("class","node"+(selected===t.view?" sel":"")+dimClass(t,q,neigh));
+    g.setAttribute("transform",`translate(${p.x},${p.y})`);
+    g.innerHTML =
+      `<rect class="card" width="${NODE_W}" height="${h}" rx="10"></rect>`+
+      `<path class="bar" d="M0,10 a10,10 0 0 1 10,-10 h${NODE_W-20} a10,10 0 0 1 10,10 v18 h-${NODE_W} z" fill="${col}"></path>`+
+      `<text class="title" x="12" y="17">${esc(t.table)}</text>`+
+      `<text class="src" x="${NODE_W-12}" y="17" text-anchor="end">${esc(t.source)}</text>`+
+      t.columns.map((c,i)=>{
+        const y=HEAD_H+12+i*ROW_H;
+        const kc = keys.has(c.name)?" key":"";
+        return `<text class="cname${kc}" x="12" y="${y}"><tspan class="nm">${esc(c.name)}</tspan></text>`+
+               `<text class="ctype" x="${NODE_W-12}" y="${y}" text-anchor="end">${esc(c.type)}</text>`;
+      }).join("");
+    g.addEventListener("pointerdown",e=>startNodeDrag(e,t));
+    g.addEventListener("click",e=>{ if(!dragMoved){ selected = selected===t.view?null:t.view; renderDetail(); render(); } });
+    gNodes.appendChild(g);
+  });
+}
+function dimClass(t,q,neigh){
+  if(q){ const hit=t.table.toLowerCase().includes(q)||t.view.toLowerCase().includes(q)||t.columns.some(c=>c.name.toLowerCase().includes(q)); if(!hit) return " dim"; }
+  if(selected && !neigh.has(t.view)) return " dim";
+  return "";
+}
+function esc(s){ return String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c])); }
+
+function renderDetail(){
+  const el=document.getElementById("detail");
+  if(!selected){ el.innerHTML='<p class="empty">Clique sur une table pour voir ses colonnes et ses relations.</p>'; return; }
+  const t=byView(selected), keys=fkCols(t);
+  const rels=cat.relations.filter(r=>r.from_view===selected||r.to_view===selected)
+    .map(r=> r.from_view===selected
+      ? `→ ${esc(r.to_view)} <span class="ty">(${esc(r.from_col)} = ${esc(r.to_col)})</span>`
+      : `← ${esc(r.from_view)} <span class="ty">(${esc(r.from_col)} = ${esc(r.to_col)})</span>`);
+  el.innerHTML =
+    `<p class="tname">${esc(t.table)}</p><p class="tsrc">source : ${esc(t.source)} · vue : ${esc(t.view)}</p>`+
+    t.columns.map(c=>`<div class="col${keys.has(c.name)?' key':''}"><span class="nm">${esc(c.name)}</span><span class="ty">${esc(c.type)}</span></div>`).join("")+
+    (rels.length?`<p class="tsrc" style="margin-top:14px">Relations</p>`+rels.map(r=>`<div class="col">${r}</div>`).join(""):"");
+}
+
+/* ---- interaction: node drag, pan, zoom ---- */
+let dragNode=null, dragMoved=false, dragStart=null;
+function startNodeDrag(e,t){
+  e.stopPropagation(); dragNode=t; dragMoved=false;
+  dragStart={mx:e.clientX,my:e.clientY,x:pos[t.view].x,y:pos[t.view].y};
+  window.addEventListener("pointermove",onNodeDrag);
+  window.addEventListener("pointerup",endNodeDrag,{once:true});
+}
+function onNodeDrag(e){
+  if(!dragNode) return;
+  const dx=(e.clientX-dragStart.mx)/view.k, dy=(e.clientY-dragStart.my)/view.k;
+  if(Math.abs(e.clientX-dragStart.mx)+Math.abs(e.clientY-dragStart.my)>3) dragMoved=true;
+  pos[dragNode.view].x=dragStart.x+dx; pos[dragNode.view].y=dragStart.y+dy;
+  render();
+}
+function endNodeDrag(){ dragNode=null; window.removeEventListener("pointermove",onNodeDrag); }
+
+let panning=false, panStart=null;
+svg.addEventListener("pointerdown",e=>{ if(e.target.closest(".node"))return; panning=true; svg.classList.add("panning"); panStart={mx:e.clientX,my:e.clientY,x:view.x,y:view.y}; });
+window.addEventListener("pointermove",e=>{ if(!panning)return; view.x=panStart.x+(e.clientX-panStart.mx); view.y=panStart.y+(e.clientY-panStart.my); render(); });
+window.addEventListener("pointerup",()=>{ panning=false; svg.classList.remove("panning"); });
+svg.addEventListener("wheel",e=>{ e.preventDefault(); const f=e.deltaY<0?1.1:1/1.1; const r=svg.getBoundingClientRect();
+  const cx=e.clientX-r.left, cy=e.clientY-r.top; view.x=cx-(cx-view.x)*f; view.y=cy-(cy-view.y)*f; view.k*=f; render(); },{passive:false});
+
+function showTip(e,txt){ const r=svg.getBoundingClientRect(); tip.textContent=txt; tip.style.left=(e.clientX-r.left+12)+"px"; tip.style.top=(e.clientY-r.top+12)+"px"; tip.style.opacity=1; }
+function hideTip(){ tip.style.opacity=0; }
+
+function fit(){
+  if(!cat.tables.length) return;
+  let minX=1e9,minY=1e9,maxX=-1e9,maxY=-1e9;
+  cat.tables.forEach(t=>{ const p=pos[t.view],h=nodeHeight(t); minX=Math.min(minX,p.x);minY=Math.min(minY,p.y);maxX=Math.max(maxX,p.x+NODE_W);maxY=Math.max(maxY,p.y+h); });
+  const r=svg.getBoundingClientRect(); const w=maxX-minX+120,h=maxY-minY+120;
+  view.k=Math.min(1.1, Math.min(r.width/w, r.height/h));
+  view.x=(r.width-(maxX+minX)*view.k)/2; view.y=(r.height-(maxY+minY)*view.k)/2; render();
+}
+
+document.getElementById("search").addEventListener("input",render);
+document.getElementById("showRel").addEventListener("change",render);
+document.getElementById("reset").addEventListener("click",()=>{layout();render();});
+document.getElementById("fit").addEventListener("click",fit);
+document.getElementById("demo").addEventListener("click",()=>{document.getElementById("json").value="";setCatalog(DEMO);});
+document.getElementById("load").addEventListener("click",()=>{
+  const v=document.getElementById("json").value.trim(); if(!v){setCatalog(DEMO);return;}
+  try{ const c=JSON.parse(v); if(!c.tables) throw new Error("clé 'tables' manquante"); setCatalog(c); }
+  catch(err){ alert("JSON invalide : "+err.message); }
+});
+
+setCatalog(DEMO);
+window.addEventListener("resize",fit);
+</script>
+</body>
+</html>
