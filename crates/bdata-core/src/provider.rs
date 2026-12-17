@@ -81,6 +81,32 @@ fn expr_to_sql(e: &Expr) -> Option<String> {
             };
             Some(format!("({l} {op} {r})"))
         }
+        Expr::Not(e) => Some(format!("(NOT {})", expr_to_sql(e)?)),
+        Expr::IsNull(e) => Some(format!("({} IS NULL)", expr_to_sql(e)?)),
+        Expr::IsNotNull(e) => Some(format!("({} IS NOT NULL)", expr_to_sql(e)?)),
+        Expr::Between(b) => {
+            let e = expr_to_sql(&b.expr)?;
+            let lo = expr_to_sql(&b.low)?;
+            let hi = expr_to_sql(&b.high)?;
+            let op = if b.negated { "NOT BETWEEN" } else { "BETWEEN" };
+            Some(format!("({e} {op} {lo} AND {hi})"))
+        }
+        Expr::InList(l) => {
+            let e = expr_to_sql(&l.expr)?;
+            let items = l.list.iter().map(expr_to_sql).collect::<Option<Vec<String>>>()?;
+            let op = if l.negated { "NOT IN" } else { "IN" };
+            Some(format!("({e} {op} ({}))", items.join(", ")))
+        }
+        Expr::Like(lk) => {
+            // Skip ILIKE / custom escape: dialects differ, DataFusion re-applies.
+            if lk.case_insensitive || lk.escape_char.is_some() {
+                return None;
+            }
+            let e = expr_to_sql(&lk.expr)?;
+            let p = expr_to_sql(&lk.pattern)?;
+            let op = if lk.negated { "NOT LIKE" } else { "LIKE" };
+            Some(format!("({e} {op} {p})"))
+        }
         _ => None,
     }
 }
