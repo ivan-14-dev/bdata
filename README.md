@@ -84,7 +84,9 @@ Working end-to-end: connectors for **SQLite, PostgreSQL, CSV, Parquet,
 NDJSON and Excel (.xlsx)**, DataFusion federation (join across all of
 them), the PyO3 bridge, the Arrow hand-off to Polars/pandas (typed
 results), a **CLI REPL**, and **export** to CSV/Parquet/JSON/Excel.
-Next: filter pushdown, NoSQL connectors, write operations.
+Projection + filter **pushdown** into SQL sources (SQLite/Postgres) via
+a custom DataFusion `TableProvider`. Next: NoSQL connectors, write
+operations, persisted connection config.
 
 Python API: `add_sqlite`, `add_postgres`, `add_csv`, `add_parquet`,
 `add_json`, `add_excel`, then `load(alias, table)` and `sql(...)` /

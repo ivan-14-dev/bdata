@@ -11,11 +11,11 @@ use anyhow::{anyhow, Result};
 use datafusion::arrow::datatypes::Schema;
 use datafusion::arrow::ipc::writer::StreamWriter;
 use datafusion::arrow::util::display::{ArrayFormatter, FormatOptions};
-use datafusion::datasource::MemTable;
 use datafusion::prelude::{SessionConfig, SessionContext};
 use tokio::runtime::Runtime;
 
 use crate::connectors::Connector;
+use crate::provider::ConnectorTable;
 
 /// Column names and string-rendered rows of a query result.
 pub type Rows = (Vec<String>, Vec<Vec<String>>);
@@ -23,7 +23,7 @@ pub type Rows = (Vec<String>, Vec<Vec<String>>);
 pub struct FederationEngine {
     ctx: SessionContext,
     rt: Runtime,
-    sources: HashMap<String, Box<dyn Connector>>,
+    sources: HashMap<String, Arc<dyn Connector>>,
 }
 
 impl FederationEngine {
@@ -40,7 +40,7 @@ impl FederationEngine {
 
     /// Register a connector under an alias (e.g. `"rh"`, `"ventes"`).
     pub fn add_source(&mut self, alias: &str, connector: Box<dyn Connector>) {
-        self.sources.insert(alias.to_string(), connector);
+        self.sources.insert(alias.to_string(), Arc::from(connector));
     }
 
     /// Catalog: every registered source and its tables.
@@ -53,17 +53,18 @@ impl FederationEngine {
         Ok(out)
     }
 
-    /// Pull one source table into DataFusion as the view `{alias}_{table}`.
+    /// Register one source table as the view `{alias}_{table}`, backed
+    /// by a pushdown-aware provider (projection/filters go to the source).
     pub fn load(&mut self, alias: &str, table: &str) -> Result<String> {
         let conn = self
             .sources
             .get(alias)
-            .ok_or_else(|| anyhow!("unknown source {alias:?}"))?;
-        let batch = conn.scan(table)?;
-        let schema = batch.schema();
-        let mem = MemTable::try_new(schema, vec![vec![batch]])?;
+            .ok_or_else(|| anyhow!("unknown source {alias:?}"))?
+            .clone();
+        let schema = conn.schema(table)?;
         let view = format!("{alias}_{table}");
-        self.ctx.register_table(view.clone(), Arc::new(mem))?;
+        let provider = Arc::new(ConnectorTable::new(conn, table.to_string(), schema));
+        self.ctx.register_table(view.clone(), provider)?;
         Ok(view)
     }
 

@@ -1,24 +1,18 @@
 //! The connector extension point — the heart of the open core.
-//!
-//! Every data source implements [`Connector`]. Built-in connectors ship
-//! here; proprietary connectors (Oracle, Snowflake…) live in a separate
-//! crate that depends on this one and implements the same trait, linked
-//! into the enterprise build. The open edition ships without them.
 
 pub mod files;
 pub mod postgres;
 pub mod sqlite;
 
 use anyhow::Result;
+use datafusion::arrow::datatypes::SchemaRef;
 use datafusion::arrow::record_batch::RecordBatch;
 
 /// A data source the federation engine can read from.
 ///
-/// `scan` returns the table materialised as an Arrow [`RecordBatch`],
-/// which the engine registers in DataFusion so it can be joined with
-/// other sources. Connectors are `Send` so the engine can hold them
-/// behind a boxed trait object.
-pub trait Connector: Send {
+/// Connectors are `Send + Sync` so the engine and the DataFusion
+/// `TableProvider` can share them behind an `Arc`.
+pub trait Connector: Send + Sync {
     /// Short identifier of the source type, e.g. `"sqlite"`.
     fn name(&self) -> &str;
 
@@ -27,4 +21,28 @@ pub trait Connector: Send {
 
     /// Read a whole table into an Arrow record batch.
     fn scan(&self, table: &str) -> Result<RecordBatch>;
+
+    /// The table's schema. Default reads it from a full scan; SQL
+    /// connectors override it with a cheap metadata query.
+    fn schema(&self, table: &str) -> Result<SchemaRef> {
+        Ok(self.scan(table)?.schema())
+    }
+
+    /// Read a table, pushing work to the source where possible:
+    /// `projection` = columns to return (in order) or all; `filters` =
+    /// SQL predicate fragments to AND into a WHERE clause; `limit`.
+    ///
+    /// The default ignores the hints and does a full scan — correct but
+    /// not optimised. SQL connectors override this to push down.
+    /// Correctness never depends on it: the engine re-applies filters.
+    fn scan_opts(
+        &self,
+        table: &str,
+        projection: Option<&[String]>,
+        filters: &[String],
+        limit: Option<usize>,
+    ) -> Result<RecordBatch> {
+        let _ = (projection, filters, limit);
+        self.scan(table)
+    }
 }

@@ -8,6 +8,7 @@
 
 pub mod connectors;
 pub mod engine;
+pub mod provider;
 
 pub use connectors::files::FileConnector;
 pub use connectors::postgres::PostgresConnector;
