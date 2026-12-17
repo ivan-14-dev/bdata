@@ -136,6 +136,62 @@ def serve_explorer(engine, html_path: str, port: int = 8000):
     return httpd
 
 
+def serve_dashboard(engine, html_path: str, port: int = 8000):
+    """Serve the Supabase-style dashboard wired to a live engine.
+
+    Endpoints: `GET /` (the dashboard), `GET /catalog.json` (live
+    catalog), `POST /query` with `{"sql": "..."}` → `{"columns", "rows"}`.
+
+    Returns the server; call `httpd.serve_forever()` **on the thread that
+    owns the engine** (handlers run there and call the engine directly).
+    The engine is single-owner, so don't drive it from another thread.
+    """
+    import http.server
+    import json
+    import socketserver
+
+    with open(html_path, "rb") as f:
+        html = f.read()
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def _send(self, code, body, ctype):
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_GET(self):
+            path = self.path.split("?")[0]
+            if path in ("/", "/index.html", "/dashboard.html"):
+                self._send(200, html, "text/html; charset=utf-8")
+            elif path == "/catalog.json":
+                body = json.dumps(catalog(engine)).encode("utf-8")
+                self._send(200, body, "application/json")
+            else:
+                self._send(404, b"not found", "text/plain")
+
+        def do_POST(self):
+            if self.path.split("?")[0] != "/query":
+                self._send(404, b"not found", "text/plain")
+                return
+            length = int(self.headers.get("Content-Length", 0))
+            raw = self.rfile.read(length) if length else b"{}"
+            try:
+                sql = json.loads(raw or b"{}").get("sql", "")
+                cols, rows = engine.sql(sql)
+                body = json.dumps({"columns": list(cols), "rows": rows}).encode("utf-8")
+                self._send(200, body, "application/json")
+            except Exception as exc:  # surface the engine error to the UI
+                body = json.dumps({"error": str(exc)}).encode("utf-8")
+                self._send(400, body, "application/json")
+
+    return socketserver.TCPServer(("127.0.0.1", port), Handler)
+
+
 def _infer_relations(tables):
     """Infer join relations by column-name heuristic.
 

@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BDATA — Dashboard</title>
+<meta name="claude:search" content="Tableau de bord web pour l'outil de fédération de bases de données BDATA, au style Supabase : fond sombre, barre latérale verte, avec un Accueil à tuiles de stats, une vue Sources, un navigateur de Tables (colonnes et aperçu des données), un éditeur SQL qui exécute des requêtes fédérées, et un graphe de schéma interactif des relations entre tables. Se connecte au moteur en live via /catalog.json et /query, ou affiche une démo.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#1c1c1c; --panel:#181818; --panel-2:#232323; --card:#1f1f1f; --head:#2a2a2a;
+    --line:#2e2e2e; --ink:#ededed; --muted:#8f8f8f; --green:#3ecf8e; --amber:#eab308;
+    --red:#e05b6a; --blue:#5b8cff; --dot:#2b2b2b;
+    font-family:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--ink)}
+  @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+  #app{display:flex;height:100vh;overflow:hidden}
+
+  /* Sidebar */
+  nav{width:240px;flex:0 0 240px;background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column}
+  .brand{display:flex;align-items:center;gap:10px;padding:16px;border-bottom:1px solid var(--line)}
+  .brand svg{width:24px;height:24px;color:var(--green)}
+  .brand b{font-size:15px}
+  .brand .mode{margin-left:auto;font-size:10px;padding:3px 7px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+  .brand .mode.live{color:var(--green);border-color:var(--green)}
+  .navitems{padding:10px 8px;display:flex;flex-direction:column;gap:2px;flex:1}
+  .navitem{display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:8px;color:var(--muted);
+    font-size:13.5px;cursor:pointer;border:none;background:none;text-align:left;width:100%;font-family:inherit}
+  .navitem svg{width:17px;height:17px}
+  .navitem:hover{background:var(--panel-2);color:var(--ink)}
+  .navitem.active{background:var(--panel-2);color:var(--green)}
+  nav .foot{padding:12px 16px;border-top:1px solid var(--line);font-size:11px;color:var(--muted)}
+
+  /* Main */
+  main{flex:1;display:flex;flex-direction:column;overflow:hidden}
+  .topbar{height:52px;flex:0 0 52px;border-bottom:1px solid var(--line);display:flex;align-items:center;
+    padding:0 20px;gap:12px}
+  .topbar h1{font-size:15px;font-weight:600;margin:0}
+  .topbar .sub{font-size:12px;color:var(--muted)}
+  .content{flex:1;overflow:auto;padding:22px}
+
+  /* Stat tiles */
+  .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin-bottom:22px}
+  .tile{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+  .tile .v{font-size:26px;font-weight:700}
+  .tile .l{font-size:12px;color:var(--muted);margin-top:2px}
+  .tile .v.green{color:var(--green)}
+
+  h2.sec{font-size:12px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted);margin:0 0 12px;font-weight:600}
+  .srcgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:14px}
+  .srccard{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
+  .srccard .h{display:flex;align-items:center;gap:9px;margin-bottom:8px}
+  .srccard .dot{width:24px;height:24px;border-radius:7px;display:grid;place-items:center}
+  .srccard .nm{font-weight:600}
+  .srccard .tbl{font-size:12px;color:var(--muted);padding:3px 0;display:flex;justify-content:space-between}
+
+  /* Tables browser */
+  .browser{display:flex;gap:18px;height:100%}
+  .tblist{width:240px;flex:0 0 240px;overflow:auto}
+  .tblist .grp{font-size:10px;text-transform:uppercase;color:var(--muted);margin:12px 6px 4px;letter-spacing:.07em}
+  .tblist .it{display:flex;align-items:center;gap:8px;padding:7px 10px;border-radius:7px;cursor:pointer;font-size:13px}
+  .tblist .it:hover{background:var(--panel-2)}
+  .tblist .it.active{background:var(--panel-2);color:var(--green)}
+  .tblist .it svg{width:15px;height:15px;color:var(--muted)}
+  .tbmain{flex:1;overflow:auto;min-width:0}
+
+  table.grid{border-collapse:collapse;width:100%;font-size:12.5px}
+  table.grid th,table.grid td{border:1px solid var(--line);padding:6px 10px;text-align:left;white-space:nowrap}
+  table.grid th{background:var(--head);position:sticky;top:0;font-weight:600}
+  table.grid td{font-family:"JetBrains Mono",monospace;color:#d6d6d6}
+  .colrow{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:7px;font-size:12.5px}
+  .colrow:nth-child(odd){background:var(--panel-2)}
+  .colrow .ty{color:var(--muted);font-family:"JetBrains Mono",monospace;margin-left:auto}
+  .colrow svg{width:15px;height:15px}
+
+  /* SQL editor */
+  .sqlwrap{display:flex;flex-direction:column;height:100%;gap:12px}
+  textarea#sql{width:100%;min-height:120px;background:#141414;border:1px solid var(--line);border-radius:10px;
+    color:var(--ink);font-family:"JetBrains Mono",monospace;font-size:13px;padding:12px;resize:vertical;outline:none}
+  textarea#sql:focus{border-color:var(--green)}
+  .sqlbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+  button.run{background:var(--green);border:none;color:#06281a;font-weight:600;padding:9px 16px;border-radius:8px;cursor:pointer;font-family:inherit}
+  button.run:disabled{opacity:.5;cursor:not-allowed}
+  .chip{background:var(--panel-2);border:1px solid var(--line);color:var(--muted);border-radius:999px;padding:5px 11px;font-size:11px;cursor:pointer;font-family:"JetBrains Mono",monospace}
+  .chip:hover{border-color:var(--green);color:var(--green)}
+  .result{flex:1;overflow:auto;border:1px solid var(--line);border-radius:10px}
+  .msg{padding:10px 14px;font-size:12.5px;color:var(--muted)}
+  .msg.err{color:var(--red);font-family:"JetBrains Mono",monospace}
+  .rowcount{font-size:12px;color:var(--muted)}
+
+  /* Schema graph */
+  .graph{position:relative;height:100%;background-color:var(--bg);
+    background-image:radial-gradient(circle,var(--dot) 1.3px,transparent 1.3px);background-size:24px 24px;
+    border:1px solid var(--line);border-radius:10px;overflow:hidden}
+  .graph svg{width:100%;height:100%;cursor:grab}
+  .graph svg.panning{cursor:grabbing}
+  .edge{fill:none;stroke:#3a3a3a;stroke-width:1.8}
+  .edge.hi{stroke:var(--green);stroke-width:2.6}
+  .node{cursor:grab}
+  .node .cardr{fill:var(--card);stroke:var(--line);stroke-width:1.3}
+  .node.sel .cardr{stroke:var(--green);stroke-width:2}
+  .node .title{font-size:13px;font-weight:600;fill:var(--ink)}
+  .node .cname{font-size:11px;fill:var(--ink)}
+  .node .ctype{font-size:10px;fill:var(--muted);font-family:"JetBrains Mono",monospace}
+  .hidden{display:none!important}
+</style>
+</head>
+<body>
+<div id="app">
+  <nav>
+    <div class="brand">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg>
+      <b>BDATA</b><span class="mode" id="mode">démo</span>
+    </div>
+    <div class="navitems" id="nav"></div>
+    <div class="foot">Fédération multi-bases</div>
+  </nav>
+  <main>
+    <div class="topbar"><h1 id="vtitle">Accueil</h1><span class="sub" id="vsub"></span></div>
+    <div class="content" id="content"></div>
+  </main>
+</div>
+<script>
+"use strict";
+const PALETTE=["#3ecf8e","#5b8cff","#f2a65a","#d96bd1","#e05b6a","#38bdf8","#b08bff"];
+const ICONS={
+  home:'<path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/>',
+  source:'<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/>',
+  table:'<path d="M12 3v18"/><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/>',
+  sql:'<polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/>',
+  schema:'<circle cx="6" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><circle cx="6" cy="18" r="3"/><path d="M9 6h6a3 3 0 0 1 3 3v6M6 9v6"/>',
+  key:'<circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/>',
+  link:'<path d="M9 17H7A5 5 0 0 1 7 7h2"/><path d="M15 7h2a5 5 0 1 1 0 10h-2"/><line x1="8" x2="16" y1="12" y2="12"/>'
+};
+function ic(n,color,cls){return `<svg class="${cls||''}" viewBox="0 0 24 24" fill="none" stroke="${color||'currentColor'}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[n]}</svg>`;}
+function esc(s){return String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));}
+
+const DEMO={
+  sources:[{alias:"rh"},{alias:"ventes"},{alias:"pg"}],
+  tables:[
+    {view:"rh_clients",source:"rh",table:"clients",columns:[{name:"id",type:"Int64"},{name:"nom",type:"Utf8"},{name:"ville",type:"Utf8"}]},
+    {view:"rh_employes",source:"rh",table:"employes",columns:[{name:"id",type:"Int64"},{name:"nom",type:"Utf8"},{name:"service",type:"Utf8"}]},
+    {view:"ventes_commandes",source:"ventes",table:"commandes",columns:[{name:"id",type:"Int64"},{name:"client_id",type:"Int64"},{name:"produit_id",type:"Int64"},{name:"montant",type:"Float64"},{name:"date",type:"Utf8"}]},
+    {view:"ventes_produits",source:"ventes",table:"produits",columns:[{name:"id",type:"Int64"},{name:"ref",type:"Utf8"},{name:"prix",type:"Float64"}]},
+    {view:"pg_factures",source:"pg",table:"factures",columns:[{name:"id",type:"Int64"},{name:"commande_id",type:"Int64"},{name:"statut",type:"Utf8"},{name:"total",type:"Float64"}]}
+  ],
+  relations:[
+    {from_view:"ventes_commandes",from_col:"client_id",to_view:"rh_clients",to_col:"id"},
+    {from_view:"ventes_commandes",from_col:"produit_id",to_view:"ventes_produits",to_col:"id"},
+    {from_view:"pg_factures",from_col:"commande_id",to_view:"ventes_commandes",to_col:"id"}
+  ]
+};
+
+let CAT=DEMO, LIVE=false, colorOf={};
+const NAV=[["home","Accueil"],["source","Sources"],["table","Tables"],["sql","Éditeur SQL"],["schema","Schéma"]];
+let current="home";
+
+function colors(){colorOf={};(CAT.sources||[]).forEach((s,i)=>colorOf[s.alias]=PALETTE[i%PALETTE.length]);
+  CAT.tables.forEach(t=>{if(!colorOf[t.source])colorOf[t.source]=PALETTE[Object.keys(colorOf).length%PALETTE.length];});}
+function fksOf(t){const s=new Set();CAT.relations.forEach(r=>{if(r.from_view===t.view)s.add(r.from_col);});return s;}
+function pksOf(t){const s=new Set();t.columns.forEach(c=>{if(c.name==="id")s.add(c.name);});CAT.relations.forEach(r=>{if(r.to_view===t.view)s.add(r.to_col);});return s;}
+
+async function runQuery(sql){
+  const r=await fetch("query",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({sql})});
+  const j=await r.json();
+  if(!r.ok) throw new Error(j.error||("HTTP "+r.status));
+  return j; // {columns, rows}
+}
+
+function renderNav(){
+  const el=document.getElementById("nav");el.innerHTML="";
+  NAV.forEach(([k,label])=>{
+    const b=document.createElement("button");
+    b.className="navitem"+(current===k?" active":"");
+    b.innerHTML=ic(k)+label;
+    b.onclick=()=>{current=k;renderNav();renderView();};
+    el.appendChild(b);
+  });
+}
+function setTitle(t,sub){document.getElementById("vtitle").textContent=t;document.getElementById("vsub").textContent=sub||"";}
+
+function renderView(){
+  const c=document.getElementById("content");c.innerHTML="";
+  if(current==="home")return viewHome(c);
+  if(current==="source")return viewSources(c);
+  if(current==="table")return viewTables(c);
+  if(current==="sql")return viewSql(c);
+  if(current==="schema")return viewSchema(c);
+}
+
+function viewHome(c){
+  setTitle("Accueil", LIVE?"Connecté au moteur":"Mode démonstration");
+  const ncol=CAT.tables.reduce((n,t)=>n+t.columns.length,0);
+  const tiles=[["Sources",CAT.sources.length,""],["Tables",CAT.tables.length,"green"],["Colonnes",ncol,""],["Relations",CAT.relations.length,"green"]];
+  c.innerHTML=`<div class="tiles">${tiles.map(([l,v,g])=>`<div class="tile"><div class="v ${g}">${v}</div><div class="l">${l}</div></div>`).join("")}</div>`+
+    `<h2 class="sec">Sources</h2><div class="srcgrid">${CAT.sources.map(s=>srcCard(s.alias)).join("")}</div>`;
+}
+function srcCard(alias){
+  const col=colorOf[alias]||"#888";
+  const tbls=CAT.tables.filter(t=>t.source===alias);
+  return `<div class="srccard"><div class="h"><span class="dot" style="background:${col}22">${ic("source",col)}</span><span class="nm">${esc(alias)}</span></div>`+
+    tbls.map(t=>`<div class="tbl"><span>${esc(t.table)}</span><span>${t.columns.length} col.</span></div>`).join("")+`</div>`;
+}
+function viewSources(c){
+  setTitle("Sources", CAT.sources.length+" source(s)");
+  c.innerHTML=`<div class="srcgrid">${CAT.sources.map(s=>srcCard(s.alias)).join("")}</div>`;
+}
+
+function viewTables(c){
+  setTitle("Tables","");
+  const grouped={};CAT.tables.forEach(t=>{(grouped[t.source]=grouped[t.source]||[]).push(t);});
+  let list=`<div class="tblist">`;
+  Object.entries(grouped).forEach(([s,ts])=>{
+    list+=`<div class="grp">${esc(s)}</div>`;
+    ts.forEach(t=>list+=`<div class="it" data-v="${esc(t.view)}">${ic("table",colorOf[t.source])}${esc(t.table)}</div>`);
+  });
+  list+=`</div>`;
+  c.innerHTML=`<div class="browser">${list}<div class="tbmain" id="tbmain"><div class="msg">Sélectionne une table.</div></div></div>`;
+  c.querySelectorAll(".tblist .it").forEach(it=>it.onclick=()=>{
+    c.querySelectorAll(".tblist .it").forEach(x=>x.classList.remove("active"));it.classList.add("active");
+    showTable(it.dataset.v);
+  });
+}
+function showTable(view){
+  const t=CAT.tables.find(x=>x.view===view);const fks=fksOf(t),pks=pksOf(t);
+  const m=document.getElementById("tbmain");
+  m.innerHTML=`<h2 class="sec">${esc(t.table)} <span style="color:var(--muted);text-transform:none;font-weight:400">· ${esc(t.view)}</span></h2>`+
+    t.columns.map(col=>{
+      const i=pks.has(col.name)?ic("key","#eab308","ic"):fks.has(col.name)?ic("link","var(--green)","ic"):'<span style="width:15px;display:inline-block"></span>';
+      return `<div class="colrow">${i}<span>${esc(col.name)}</span><span class="ty">${esc(col.type)}</span></div>`;
+    }).join("")+
+    `<div style="margin-top:14px"><button class="run" id="prev" ${LIVE?"":"disabled"}>Aperçu (100 lignes)</button>${LIVE?"":'<span class="msg">— lance serve_dashboard pour voir les données</span>'}</div>`+
+    `<div id="prevout" style="margin-top:12px"></div>`;
+  const b=document.getElementById("prev");
+  if(b)b.onclick=async()=>{
+    const out=document.getElementById("prevout");out.innerHTML='<div class="msg">Chargement…</div>';
+    try{const j=await runQuery(`SELECT * FROM ${view} LIMIT 100`);out.innerHTML=grid(j.columns,j.rows);}
+    catch(e){out.innerHTML=`<div class="msg err">${esc(e.message)}</div>`;}
+  };
+}
+function grid(cols,rows){
+  if(!cols.length)return '<div class="msg">(aucune colonne)</div>';
+  return `<div class="result"><table class="grid"><thead><tr>${cols.map(c=>`<th>${esc(c)}</th>`).join("")}</tr></thead>`+
+    `<tbody>${rows.map(r=>`<tr>${r.map(v=>`<td>${esc(v)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`+
+    `<div class="rowcount">${rows.length} ligne(s)</div>`;
+}
+
+function viewSql(c){
+  setTitle("Éditeur SQL", LIVE?"":"démo — connecte le moteur pour exécuter");
+  const first=CAT.tables[0]?CAT.tables[0].view:"ma_table";
+  const examples=[`SELECT * FROM ${first} LIMIT 20`,
+    CAT.tables.length>1?`SELECT * FROM ${CAT.tables[0].view} a JOIN ${CAT.tables[1].view} b ON a.id = b.id`:`SELECT COUNT(*) FROM ${first}`];
+  c.innerHTML=`<div class="sqlwrap">
+    <textarea id="sql" spellcheck="false">SELECT * FROM ${esc(first)} LIMIT 20</textarea>
+    <div class="sqlbar"><button class="run" id="runbtn" ${LIVE?"":"disabled"}>Exécuter ▸</button>
+      ${examples.map(q=>`<span class="chip" data-q="${esc(q)}">${esc(q.length>42?q.slice(0,42)+"…":q)}</span>`).join("")}
+      ${LIVE?"":'<span class="msg">lance <code>serve_dashboard(engine, "web/dashboard.html")</code></span>'}</div>
+    <div class="result" id="sqlout"><div class="msg">Les résultats s'affichent ici.</div></div>
+  </div>`;
+  c.querySelectorAll(".chip").forEach(ch=>ch.onclick=()=>{document.getElementById("sql").value=ch.dataset.q;});
+  const rb=document.getElementById("runbtn");
+  if(rb)rb.onclick=async()=>{
+    const out=document.getElementById("sqlout");const sql=document.getElementById("sql").value;
+    out.innerHTML='<div class="msg">Exécution…</div>';
+    try{const j=await runQuery(sql);out.innerHTML=j.columns.length?grid(j.columns,j.rows).replace('<div class="result">','<div>').replace('</div><div class="rowcount">','<div class="rowcount">'):'<div class="msg">(ok)</div>';}
+    catch(e){out.innerHTML=`<div class="msg err">${esc(e.message)}</div>`;}
+  };
+}
+
+/* ---- Schema graph ---- */
+let gstate=null;
+function viewSchema(c){
+  setTitle("Schéma","relations inférées entre tables");
+  c.innerHTML=`<div class="graph"><svg id="gsvg"><g id="gvp"><g id="gedges"></g><g id="gnodes"></g></g></svg></div>`;
+  const svg=document.getElementById("gsvg");
+  const NODE_W=200,ROW_H=20,HEAD_H=30;
+  const pos={},view={x:40,y:20,k:1};
+  const nh=t=>HEAD_H+t.columns.length*ROW_H+8;
+  // layout by source lane
+  const order=Object.keys(colorOf),yb={};
+  CAT.tables.forEach(t=>{const si=Math.max(0,order.indexOf(t.source));if(yb[t.source]==null)yb[t.source]=30;
+    pos[t.view]={x:50+si*(NODE_W+80),y:yb[t.source]};yb[t.source]+=nh(t)+30;});
+  let sel=null;
+  function draw(){
+    document.getElementById("gvp").setAttribute("transform",`translate(${view.x},${view.y}) scale(${view.k})`);
+    const E=document.getElementById("gedges"),N=document.getElementById("gnodes");E.innerHTML="";N.innerHTML="";
+    CAT.relations.forEach(r=>{const a=CAT.tables.find(t=>t.view===r.from_view),b=CAT.tables.find(t=>t.view===r.to_view);if(!a||!b)return;
+      const pa=pos[a.view],pb=pos[b.view];const x1=pa.x+NODE_W/2,y1=pa.y+nh(a)/2,x2=pb.x+NODE_W/2,y2=pb.y+nh(b)/2,mx=(x1+x2)/2;
+      const p=document.createElementNS("http://www.w3.org/2000/svg","path");
+      p.setAttribute("d",`M${x1},${y1} C${mx},${y1} ${mx},${y2} ${x2},${y2}`);
+      p.setAttribute("class","edge"+(sel&&(sel===r.from_view||sel===r.to_view)?" hi":""));E.appendChild(p);});
+    CAT.tables.forEach(t=>{const p=pos[t.view],h=nh(t),col=colorOf[t.source]||"#888",fks=fksOf(t),pks=pksOf(t);
+      const g=document.createElementNS("http://www.w3.org/2000/svg","g");
+      g.setAttribute("class","node"+(sel===t.view?" sel":""));g.setAttribute("transform",`translate(${p.x},${p.y})`);
+      g.innerHTML=`<rect class="cardr" width="${NODE_W}" height="${h}" rx="10"></rect>`+
+        `<path d="M0,10 a10,10 0 0 1 10,-10 h${NODE_W-20} a10,10 0 0 1 10,10 v16 h-${NODE_W} z" fill="${col}22"></path>`+
+        `<text class="title" x="10" y="19">${esc(t.table)}</text>`+
+        t.columns.map((cc,i)=>{const y=HEAD_H+13+i*ROW_H;const k=pks.has(cc.name)||fks.has(cc.name)?"◦ ":"";return `<text class="cname" x="10" y="${y}">${k}${esc(cc.name)}</text><text class="ctype" x="${NODE_W-10}" y="${y}" text-anchor="end">${esc(cc.type)}</text>`;}).join("");
+      let moved=false,st=null;
+      g.addEventListener("pointerdown",e=>{e.stopPropagation();moved=false;st={mx:e.clientX,my:e.clientY,x:pos[t.view].x,y:pos[t.view].y};
+        const mv=ev=>{const dx=(ev.clientX-st.mx)/view.k,dy=(ev.clientY-st.my)/view.k;if(Math.abs(ev.clientX-st.mx)+Math.abs(ev.clientY-st.my)>3)moved=true;pos[t.view].x=st.x+dx;pos[t.view].y=st.y+dy;draw();};
+        const up=()=>{window.removeEventListener("pointermove",mv);window.removeEventListener("pointerup",up);};
+        window.addEventListener("pointermove",mv);window.addEventListener("pointerup",up,{once:true});});
+      g.addEventListener("click",()=>{if(!moved){sel=sel===t.view?null:t.view;draw();}});
+      N.appendChild(g);});
+  }
+  let pan=false,ps=null;
+  svg.addEventListener("pointerdown",e=>{if(e.target.closest(".node"))return;pan=true;svg.classList.add("panning");ps={mx:e.clientX,my:e.clientY,x:view.x,y:view.y};});
+  window.addEventListener("pointermove",e=>{if(!pan)return;view.x=ps.x+(e.clientX-ps.mx);view.y=ps.y+(e.clientY-ps.my);draw();});
+  window.addEventListener("pointerup",()=>{pan=false;svg.classList.remove("panning");});
+  svg.addEventListener("wheel",e=>{e.preventDefault();const f=e.deltaY<0?1.1:1/1.1;const r=svg.getBoundingClientRect();const cx=e.clientX-r.left,cy=e.clientY-r.top;view.x=cx-(cx-view.x)*f;view.y=cy-(cy-view.y)*f;view.k*=f;draw();},{passive:false});
+  draw();
+}
+
+async function boot(){
+  try{
+    const r=await fetch("catalog.json",{cache:"no-store"});
+    if(r.ok){const c=await r.json();if(c&&Array.isArray(c.tables)&&c.tables.length){CAT=c;LIVE=true;}}
+  }catch(e){/* standalone / artifact: stay in demo */}
+  const m=document.getElementById("mode");m.textContent=LIVE?"live":"démo";m.classList.toggle("live",LIVE);
+  colors();renderNav();renderView();
+}
+boot();
+</script>
+</body>
+</html>
