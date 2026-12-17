@@ -27,6 +27,28 @@ impl RedisConnector {
     fn conn(&self) -> Result<redis::Connection> {
         Ok(redis::Client::open(self.url.as_str())?.get_connection()?)
     }
+
+    /// Collect keys matching a pattern with a cursor-based SCAN (does not
+    /// block the server, unlike KEYS).
+    fn scan_keys(con: &mut redis::Connection, pattern: &str) -> Result<Vec<String>> {
+        let mut cursor: u64 = 0;
+        let mut keys = Vec::new();
+        loop {
+            let (next, batch): (u64, Vec<String>) = redis::cmd("SCAN")
+                .arg(cursor)
+                .arg("MATCH")
+                .arg(pattern)
+                .arg("COUNT")
+                .arg(500)
+                .query(con)?;
+            keys.extend(batch);
+            if next == 0 {
+                break;
+            }
+            cursor = next;
+        }
+        Ok(keys)
+    }
 }
 
 impl Connector for RedisConnector {
@@ -36,8 +58,7 @@ impl Connector for RedisConnector {
 
     fn list_tables(&self) -> Result<Vec<String>> {
         let mut con = self.conn()?;
-        // KEYS is O(n); fine for a scaffold, prefer SCAN in production.
-        let keys: Vec<String> = redis::cmd("KEYS").arg("*").query(&mut con)?;
+        let keys = Self::scan_keys(&mut con, "*")?;
         let mut set = BTreeSet::new();
         for k in keys {
             if let Some((prefix, _)) = k.split_once(':') {
@@ -50,7 +71,7 @@ impl Connector for RedisConnector {
     fn scan(&self, table: &str) -> Result<RecordBatch> {
         let mut con = self.conn()?;
         let pattern = format!("{table}:*");
-        let keys: Vec<String> = redis::cmd("KEYS").arg(&pattern).query(&mut con)?;
+        let keys = Self::scan_keys(&mut con, &pattern)?;
 
         let mut fields_set = BTreeSet::new();
         let mut rows: Vec<(String, HashMap<String, String>)> = Vec::new();

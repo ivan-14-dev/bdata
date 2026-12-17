@@ -109,6 +109,12 @@ of sources → tables → columns with the inferred cross-source relations.
 Feed it a live catalog with `bdata_analysis.catalog(engine)` (uses
 `information_schema`), paste the JSON into the explorer, or use its demo.
 
+## Documentation
+
+A full usage guide — every connector, federation, pushdown, writes,
+views, config, CLI, the explorer, and how to extend BDATA — is in
+[`docs/guide.md`](docs/guide.md).
+
 ## License
 
 GNU Affero General Public License v3.0 or later. See `LICENSE`.
