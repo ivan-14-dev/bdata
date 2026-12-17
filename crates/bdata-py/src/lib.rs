@@ -4,7 +4,7 @@
 //! module. Only a thin, stable surface is exposed here; all the heavy
 //! lifting stays in `bdata-core`.
 
-use bdata_core::{FederationEngine, FileConnector, PostgresConnector, SqliteConnector};
+use bdata_core::{FederationEngine, FileConnector, PostgresConnector, RedisConnector, SqliteConnector};
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
@@ -38,6 +38,12 @@ impl Engine {
     /// Register a PostgreSQL source from a libpq connection string.
     fn add_postgres(&mut self, alias: String, conninfo: String) -> PyResult<()> {
         self.inner.add_source(&alias, Box::new(PostgresConnector::new(&conninfo)));
+        Ok(())
+    }
+
+    /// Register a Redis source (tables = `name:*` HASH keys).
+    fn add_redis(&mut self, alias: String, url: String) -> PyResult<()> {
+        self.inner.add_source(&alias, Box::new(RedisConnector::new(&url)));
         Ok(())
     }
 

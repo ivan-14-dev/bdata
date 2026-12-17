@@ -20,7 +20,8 @@ features live in a separate package (`bdata-ee`).
 ┌───────────────────────────────▼─────────── Rust kernel ────────────────┐
 │  FederationEngine  (Apache DataFusion: planning, joins, SQL)            │
 │         ▲                                                               │
-│  Connector trait  ──▶  SQLite, PostgreSQL, CSV, Parquet, JSON, Excel    │
+│  Connector trait  ──▶  SQLite, PostgreSQL, CSV, Parquet, JSON, Excel,   │
+│                        Redis (built-in)                                 │
 │                        Oracle / Snowflake… (proprietary, bdata-ee)      │
 └─────────────────────────────────────────────────────────────────────────┘
 ```
@@ -81,12 +82,12 @@ Results cross from Rust to Python as an **Arrow IPC stream**
 ## Status
 
 Working end-to-end: connectors for **SQLite, PostgreSQL, CSV, Parquet,
-NDJSON and Excel (.xlsx)**, DataFusion federation (join across all of
-them), the PyO3 bridge, the Arrow hand-off to Polars/pandas (typed
-results), a **CLI REPL**, and **export** to CSV/Parquet/JSON/Excel.
-Projection + filter **pushdown** into SQL sources (SQLite/Postgres) via
-a custom DataFusion `TableProvider`. Next: NoSQL connectors, write
-operations, persisted connection config.
+NDJSON, Excel (.xlsx) and Redis**, DataFusion federation (join across
+all of them), the PyO3 bridge, the Arrow hand-off to Polars/pandas
+(typed results), a **CLI REPL**, and **export** to
+CSV/Parquet/JSON/Excel. Projection + filter **pushdown** into SQL
+sources via a custom DataFusion `TableProvider`. Next: more NoSQL
+(MongoDB, Elasticsearch), write operations, persisted connection config.
 
 Python API: `add_sqlite`, `add_postgres`, `add_csv`, `add_parquet`,
 `add_json`, `add_excel`, then `load(alias, table)` and `sql(...)` /

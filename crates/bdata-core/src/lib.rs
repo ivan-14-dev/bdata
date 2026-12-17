@@ -12,6 +12,7 @@ pub mod provider;
 
 pub use connectors::files::FileConnector;
 pub use connectors::postgres::PostgresConnector;
+pub use connectors::redis::RedisConnector;
 pub use connectors::sqlite::SqliteConnector;
 pub use connectors::Connector;
 pub use engine::FederationEngine;
