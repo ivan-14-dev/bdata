@@ -1,18 +1,14 @@
 //! Built-in PostgreSQL connector, with projection / filter / limit
-//! pushdown into Postgres SQL.
+//! pushdown. Row building goes through the shared [`crate::rowset`].
 
-use std::sync::Arc;
-
-use anyhow::{bail, Result};
-use datafusion::arrow::array::{
-    ArrayRef, BooleanBuilder, Float64Builder, Int64Builder, StringBuilder,
-};
-use datafusion::arrow::datatypes::{DataType, Field, Schema, SchemaRef};
+use anyhow::Result;
+use datafusion::arrow::datatypes::SchemaRef;
 use datafusion::arrow::record_batch::RecordBatch;
 use postgres::types::Type;
 use postgres::{Client, NoTls};
 
 use super::Connector;
+use crate::rowset::{LType, TableBuilder, Value};
 
 #[derive(Clone, Copy)]
 enum RK { I16, I32, I64, F32, F64, Bool, Text }
@@ -25,6 +21,15 @@ fn kind_of(ty: &Type) -> RK {
     else if ty == &Type::FLOAT8 { RK::F64 }
     else if ty == &Type::BOOL { RK::Bool }
     else { RK::Text }
+}
+
+fn ltype(rk: RK) -> LType {
+    match rk {
+        RK::I16 | RK::I32 | RK::I64 => LType::Int,
+        RK::F32 | RK::F64 => LType::Float,
+        RK::Bool => LType::Bool,
+        RK::Text => LType::Text,
+    }
 }
 
 pub struct PostgresConnector {
@@ -44,52 +49,31 @@ impl PostgresConnector {
     fn run(&self, sql: &str) -> Result<RecordBatch> {
         let mut c = self.client()?;
         let stmt = c.prepare(sql)?;
-        let cols: Vec<(String, RK)> = stmt
+        let rks: Vec<RK> = stmt.columns().iter().map(|col| kind_of(col.type_())).collect();
+        let schema: Vec<(String, LType)> = stmt
             .columns()
             .iter()
-            .map(|col| (col.name().to_string(), kind_of(col.type_())))
+            .zip(rks.iter())
+            .map(|(col, rk)| (col.name().to_string(), ltype(*rk)))
             .collect();
         let rows = c.query(&stmt, &[])?;
 
-        enum B { I(Int64Builder), F(Float64Builder), Bl(BooleanBuilder), S(StringBuilder) }
-        let mut builders: Vec<B> = cols
-            .iter()
-            .map(|(_, k)| match k {
-                RK::I16 | RK::I32 | RK::I64 => B::I(Int64Builder::new()),
-                RK::F32 | RK::F64 => B::F(Float64Builder::new()),
-                RK::Bool => B::Bl(BooleanBuilder::new()),
-                RK::Text => B::S(StringBuilder::new()),
-            })
-            .collect();
-
+        let mut builder = TableBuilder::new(&schema);
         for row in &rows {
-            for (i, (_, k)) in cols.iter().enumerate() {
-                match (&mut builders[i], *k) {
-                    (B::I(b), RK::I16) => match row.try_get::<_, Option<i16>>(i)? { Some(x) => b.append_value(x as i64), None => b.append_null() },
-                    (B::I(b), RK::I32) => match row.try_get::<_, Option<i32>>(i)? { Some(x) => b.append_value(x as i64), None => b.append_null() },
-                    (B::I(b), RK::I64) => match row.try_get::<_, Option<i64>>(i)? { Some(x) => b.append_value(x), None => b.append_null() },
-                    (B::F(b), RK::F32) => match row.try_get::<_, Option<f32>>(i)? { Some(x) => b.append_value(x as f64), None => b.append_null() },
-                    (B::F(b), RK::F64) => match row.try_get::<_, Option<f64>>(i)? { Some(x) => b.append_value(x), None => b.append_null() },
-                    (B::Bl(b), RK::Bool) => match row.try_get::<_, Option<bool>>(i)? { Some(x) => b.append_value(x), None => b.append_null() },
-                    (B::S(b), _) => match row.try_get::<_, Option<String>>(i) { Ok(Some(x)) => b.append_value(x), _ => b.append_null() },
-                    _ => bail!("internal: builder/kind mismatch"),
-                }
+            for (i, rk) in rks.iter().enumerate() {
+                let v = match rk {
+                    RK::I16 => row.try_get::<_, Option<i16>>(i)?.map(|x| Value::Int(x as i64)).unwrap_or(Value::Null),
+                    RK::I32 => row.try_get::<_, Option<i32>>(i)?.map(|x| Value::Int(x as i64)).unwrap_or(Value::Null),
+                    RK::I64 => row.try_get::<_, Option<i64>>(i)?.map(Value::Int).unwrap_or(Value::Null),
+                    RK::F32 => row.try_get::<_, Option<f32>>(i)?.map(|x| Value::Float(x as f64)).unwrap_or(Value::Null),
+                    RK::F64 => row.try_get::<_, Option<f64>>(i)?.map(Value::Float).unwrap_or(Value::Null),
+                    RK::Bool => row.try_get::<_, Option<bool>>(i)?.map(Value::Bool).unwrap_or(Value::Null),
+                    RK::Text => match row.try_get::<_, Option<String>>(i) { Ok(Some(s)) => Value::Text(s), _ => Value::Null },
+                };
+                builder.push_cell(i, v);
             }
         }
-
-        let mut arrays: Vec<ArrayRef> = Vec::with_capacity(cols.len());
-        let mut fields: Vec<Field> = Vec::with_capacity(cols.len());
-        for ((name, _), builder) in cols.iter().zip(builders.iter_mut()) {
-            let (arr, dt): (ArrayRef, DataType) = match builder {
-                B::I(b) => (Arc::new(b.finish()), DataType::Int64),
-                B::F(b) => (Arc::new(b.finish()), DataType::Float64),
-                B::Bl(b) => (Arc::new(b.finish()), DataType::Boolean),
-                B::S(b) => (Arc::new(b.finish()), DataType::Utf8),
-            };
-            arrays.push(arr);
-            fields.push(Field::new(name, dt, true));
-        }
-        Ok(RecordBatch::try_new(Arc::new(Schema::new(fields)), arrays)?)
+        builder.finish()
     }
 
     fn build_sql(table: &str, projection: Option<&[String]>, filters: &[String], limit: Option<usize>) -> String {

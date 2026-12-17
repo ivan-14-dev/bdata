@@ -6,14 +6,12 @@
 //! prefix. All values are read as text (Utf8).
 
 use std::collections::{BTreeSet, HashMap};
-use std::sync::Arc;
 
 use anyhow::Result;
-use datafusion::arrow::array::{ArrayRef, StringBuilder};
-use datafusion::arrow::datatypes::{DataType, Field, Schema};
 use datafusion::arrow::record_batch::RecordBatch;
 
 use super::Connector;
+use crate::rowset::{LType, TableBuilder, Value};
 
 pub struct RedisConnector {
     name: String,
@@ -70,23 +68,16 @@ impl Connector for RedisConnector {
         let cols: Vec<String> = std::iter::once("id".to_string())
             .chain(fields_set.into_iter())
             .collect();
-        let mut builders: Vec<StringBuilder> = cols.iter().map(|_| StringBuilder::new()).collect();
+        let schema: Vec<(String, LType)> = cols.iter().map(|c| (c.clone(), LType::Text)).collect();
+
+        let mut builder = TableBuilder::new(&schema);
         for (id, h) in &rows {
-            builders[0].append_value(id);
+            builder.push_cell(0, Value::Text(id.clone()));
             for (i, f) in cols.iter().enumerate().skip(1) {
-                match h.get(f) {
-                    Some(v) => builders[i].append_value(v),
-                    None => builders[i].append_null(),
-                }
+                let v = match h.get(f) { Some(x) => Value::Text(x.clone()), None => Value::Null };
+                builder.push_cell(i, v);
             }
         }
-
-        let mut arrays: Vec<ArrayRef> = Vec::with_capacity(cols.len());
-        let mut fields: Vec<Field> = Vec::with_capacity(cols.len());
-        for (name, builder) in cols.iter().zip(builders.iter_mut()) {
-            arrays.push(Arc::new(builder.finish()));
-            fields.push(Field::new(name, DataType::Utf8, true));
-        }
-        Ok(RecordBatch::try_new(Arc::new(Schema::new(fields)), arrays)?)
+        builder.finish()
     }
 }

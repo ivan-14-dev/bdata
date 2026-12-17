@@ -27,8 +27,23 @@ maturin develop -m crates/bdata-py/Cargo.toml
 ## Ajouter un connecteur
 
 Implémente le trait `bdata_core::Connector` (`name`, `list_tables`,
-`scan`). Regarde `connectors/sqlite.rs` comme modèle. Ajoute un test
-dans `crates/bdata-core/tests/`.
+`scan`). Regarde `connectors/sqlite.rs` comme modèle : il convertit
+chaque cellule en `rowset::Value` et alimente un `rowset::TableBuilder`,
+donc il ne contient aucun code Arrow par type. Ajoute un test dans
+`crates/bdata-core/tests/`.
+
+## Ajouter un type de colonne
+
+Tout le mapping type → Arrow vit dans `crates/bdata-core/src/rowset.rs`.
+Ajouter un type est un changement **en un seul fichier** :
+
+1. une variante à `Value` (si le type porte une donnée nouvelle) ;
+2. une variante à `LType` + son `DataType` dans `LType::arrow` ;
+3. le bras correspondant dans `ColBuilder` (`new`, `push`, `finish`).
+
+Aucun connecteur n'est à réécrire : chacun émet le nouveau
+`Value`/`LType` là où sa source a ce type, et le reste continue de
+marcher. (Exemple déjà en place : le type `Date` → Arrow `Date32`.)
 
 ## Avant d'ouvrir une PR
 

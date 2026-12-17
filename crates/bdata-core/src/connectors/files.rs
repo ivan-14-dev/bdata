@@ -9,18 +9,16 @@ use std::path::Path;
 use std::sync::Arc;
 
 use anyhow::{anyhow, bail, Result};
-use datafusion::arrow::array::{
-    ArrayRef, Float64Builder, Int64Builder, StringBuilder,
-};
 use datafusion::arrow::compute::concat_batches;
 use datafusion::arrow::csv::reader::Format;
 use datafusion::arrow::csv::ReaderBuilder as CsvReaderBuilder;
-use datafusion::arrow::datatypes::{DataType, Field, Schema};
+use datafusion::arrow::datatypes::Schema;
 use datafusion::arrow::json::reader::{infer_json_schema_from_seekable, ReaderBuilder as JsonReaderBuilder};
 use datafusion::arrow::record_batch::RecordBatch;
 use datafusion::parquet::arrow::arrow_reader::ParquetRecordBatchReaderBuilder;
 
 use super::Connector;
+use crate::rowset::{LType, TableBuilder, Value};
 
 #[derive(Clone, Copy)]
 enum Kind {
@@ -126,34 +124,29 @@ impl FileConnector {
                 }
             }
         }
-        enum B { I(Int64Builder), F(Float64Builder), S(StringBuilder) }
-        let mut builders: Vec<B> = kinds.iter().map(|k| match k {
-            K::Int => B::I(Int64Builder::new()),
-            K::Float => B::F(Float64Builder::new()),
-            K::Text => B::S(StringBuilder::new()),
-        }).collect();
+        let schema: Vec<(String, LType)> = header
+            .iter()
+            .zip(kinds.iter())
+            .map(|(h, k)| {
+                let t = match k { K::Int => LType::Int, K::Float => LType::Float, K::Text => LType::Text };
+                (h.clone(), t)
+            })
+            .collect();
+        let mut builder = TableBuilder::new(&schema);
         for row in &data {
-            for (i, b) in builders.iter_mut().enumerate() {
-                let cell = row.get(i).unwrap_or(&Data::Empty);
-                match b {
-                    B::I(bb) => match cell { Data::Int(x) => bb.append_value(*x), Data::Float(x) => bb.append_value(*x as i64), _ => bb.append_null() },
-                    B::F(bb) => match cell { Data::Float(x) => bb.append_value(*x), Data::Int(x) => bb.append_value(*x as f64), _ => bb.append_null() },
-                    B::S(bb) => match cell { Data::Empty => bb.append_null(), Data::String(s) => bb.append_value(s), other => bb.append_value(other.to_string()) },
-                }
+            for i in 0..ncol {
+                let v = match row.get(i).unwrap_or(&Data::Empty) {
+                    Data::Int(x) => Value::Int(*x),
+                    Data::Float(x) => Value::Float(*x),
+                    Data::Bool(x) => Value::Bool(*x),
+                    Data::String(s) => Value::Text(s.clone()),
+                    Data::Empty => Value::Null,
+                    other => Value::Text(other.to_string()),
+                };
+                builder.push_cell(i, v);
             }
         }
-        let mut arrays: Vec<ArrayRef> = Vec::with_capacity(ncol);
-        let mut fields: Vec<Field> = Vec::with_capacity(ncol);
-        for (i, b) in builders.iter_mut().enumerate() {
-            let (arr, dt): (ArrayRef, DataType) = match b {
-                B::I(bb) => (Arc::new(bb.finish()), DataType::Int64),
-                B::F(bb) => (Arc::new(bb.finish()), DataType::Float64),
-                B::S(bb) => (Arc::new(bb.finish()), DataType::Utf8),
-            };
-            arrays.push(arr);
-            fields.push(Field::new(&header[i], dt, true));
-        }
-        Ok(RecordBatch::try_new(Arc::new(Schema::new(fields)), arrays)?)
+        builder.finish()
     }
 }
 

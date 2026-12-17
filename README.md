@@ -27,7 +27,9 @@ features live in a separate package (`bdata-ee`).
 ```
 
 - **Rust** does connectors, the catalog, and cross-source federation on
-  Apache DataFusion.
+  Apache DataFusion. Connectors emit source-agnostic `rowset::Value`s
+  into a shared `TableBuilder`, so supporting a new column type is a
+  one-file change (`rowset.rs`) — no connector rewrite.
 - Results cross into Python as **Arrow** (zero-copy) for analysis.
 - Proprietary connectors implement the same Rust `Connector` trait and
   are linked into the enterprise build — the open edition ships without
