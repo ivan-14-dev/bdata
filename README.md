@@ -207,6 +207,13 @@ log**. The engine is single-owner, so requests are served concurrently
 (`ThreadingHTTPServer`) while all engine access is serialized through one
 executor thread.
 
+Security features: admins mint, list and revoke keys at runtime
+(`/api/keys/*`); keys are stored **hashed** (the plaintext is shown once at
+creation); every key has an **owner** and **projects are isolated per owner**;
+an **audit log** records mutating actions with secrets redacted; and
+connection fields accept **`env:VAR` references** resolved from the
+environment, so secrets never travel in a request body or reach the logs.
+
 ```python
 from bdata_analysis.server import serve_api
 
@@ -224,10 +231,10 @@ curl -s -X POST http://127.0.0.1:8900/api/query \
 ```
 
 Endpoints: `GET /api/health · /api/catalog[?counts=1] · /api/catalog/snapshot ·
-/api/metrics · /api/audit · /api/projects`, `POST /api/query · /api/search · /api/stats ·
+/api/metrics · /api/audit · /api/keys · /api/projects`, `POST /api/query · /api/search · /api/stats ·
 /api/catalog/snapshot · /api/sources/add · /api/sources/remove ·
 /api/views/create · /api/rows/{insert,update,delete} · /api/columns/{add,drop}
-· /api/projects/{save,load}`. Keys also load from `BDATA_API_KEYS`
+· /api/projects/{save,load} · /api/keys/{create,revoke}`. Keys also load from `BDATA_API_KEYS`
 (`key:role,…`); run with `python -m bdata_analysis.server --config engine.json`.
 
 ## Performance

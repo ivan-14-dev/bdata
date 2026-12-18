@@ -31,9 +31,10 @@ roughly by priority.
   persist a snapshot (`/api/catalog/snapshot`), and per-column statistics —
   nulls and distinct counts — via `column_stats()` / `/api/stats`. Still to
   come: data lineage and historical snapshots.
-- **Advanced security** — the API has API-key roles and an audit log already;
-  still to come: per-user accounts, fine-grained RBAC, secret management and
-  per-project isolation.
+- **Advanced security** — shipped: API-key roles, an audit log, runtime key
+  management (hashed keys, create/list/revoke), per-owner project isolation and
+  `env:VAR` secret references. Still to come: full user accounts, finer-grained
+  per-resource RBAC, and an external secret manager integration.
 - **Query observability** — latency, memory, error rates and per-source
   statistics, beyond the current query log.
 - **Reproducible benchmarks** — a `benchmarks/` suite with documented

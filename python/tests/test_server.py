@@ -111,6 +111,40 @@ def test_audit_log_admin_only_and_redacted(api, tmp_path):
     assert "path" not in entry["detail"]      # secret-ish fields are not logged
 
 
+def test_key_management_and_revocation(api):
+    # admin mints a read key; it works, is listed without its secret, then revoked
+    st, j = _call(api, "POST", "/api/keys/create", {"role": "read", "owner": "bob"}, "A")
+    assert st == 200 and j["role"] == "read"
+    bob = j["key"]
+    assert _call(api, "POST", "/api/query", {"sql": "SELECT 1"}, bob)[0] == 200
+    st, lst = _call(api, "GET", "/api/keys", None, "A")
+    assert st == 200 and not any("key" in k for k in lst["keys"])  # no plaintext
+    kid = lst["keys"][0]["id"]
+    assert _call(api, "POST", "/api/keys/revoke", {"id": kid}, "A")[1]["ok"] is True
+    assert _call(api, "POST", "/api/query", {"sql": "SELECT 1"}, bob)[0] == 401
+
+
+def test_project_isolation_between_owners(api):
+    k1 = _call(api, "POST", "/api/keys/create", {"role": "write", "owner": "u1"}, "A")[1]["key"]
+    k2 = _call(api, "POST", "/api/keys/create", {"role": "write", "owner": "u2"}, "A")[1]["key"]
+    _call(api, "POST", "/api/projects/save", {"name": "P1", "sources": []}, k1)
+    _call(api, "POST", "/api/projects/save", {"name": "P2", "sources": []}, k2)
+    n1 = [p["name"] for p in _call(api, "GET", "/api/projects", None, k1)[1]["projects"]]
+    n2 = [p["name"] for p in _call(api, "GET", "/api/projects", None, k2)[1]["projects"]]
+    assert n1 == ["P1"] and n2 == ["P2"]      # each owner sees only their own
+
+
+def test_secret_env_reference(api, tmp_path, monkeypatch):
+    db = tmp_path / "sec.db"
+    c = sqlite3.connect(str(db)); c.execute("CREATE TABLE t(id INTEGER)")
+    c.execute("INSERT INTO t VALUES(1)"); c.commit(); c.close()
+    monkeypatch.setenv("BDATA_TEST_DB", str(db))
+    assert _call(api, "POST", "/api/sources/add",
+                 {"type": "sqlite", "alias": "sec", "path": "env:BDATA_TEST_DB"}, "A")[0] == 200
+    st, j = _call(api, "GET", "/api/catalog", None, "A")
+    assert any(t["source"] == "sec" for t in j["tables"])
+
+
 def test_admin_can_manage_sources(api, tmp_path):
     db2 = tmp_path / "s2.db"
     c = sqlite3.connect(str(db2))

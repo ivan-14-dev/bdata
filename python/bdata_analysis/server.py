@@ -106,6 +106,11 @@ class MetaStore:
                 "CREATE TABLE IF NOT EXISTS audit_log("
                 "ts REAL, role TEXT, action TEXT, detail TEXT)"
             )
+            c.execute(
+                "CREATE TABLE IF NOT EXISTS api_keys("
+                "id TEXT PRIMARY KEY, key_hash TEXT UNIQUE, role TEXT, "
+                "owner TEXT, created REAL)"
+            )
 
     def log(self, sql, ms, rows, ok, role):
         with self._lock, sqlite3.connect(self._path) as c:
@@ -162,25 +167,84 @@ class MetaStore:
             return {"snapshot": None}
         return {"snapshot_ts": row[0], **json.loads(row[1])}
 
+    # ---- API keys (hashed; the plaintext key is shown once at creation) ----
+
+    @staticmethod
+    def _hash(key):
+        import hashlib
+        return hashlib.sha256(key.encode()).hexdigest()
+
+    def add_key(self, role, owner):
+        import uuid as _uuid
+        key = secrets.token_urlsafe(24)
+        kid = _uuid.uuid4().hex[:12]
+        with self._lock, sqlite3.connect(self._path) as c:
+            c.execute("INSERT INTO api_keys VALUES(?,?,?,?,?)",
+                      (kid, self._hash(key), role, owner, time.time()))
+        return {"id": kid, "key": key, "role": role, "owner": owner}
+
+    def resolve_key(self, key):
+        """Return (role, owner) for a plaintext key, or None."""
+        with self._lock, sqlite3.connect(self._path) as c:
+            row = c.execute("SELECT role, owner FROM api_keys WHERE key_hash=?",
+                            (self._hash(key),)).fetchone()
+        return (row[0], row[1]) if row else None
+
+    def list_keys(self):
+        with self._lock, sqlite3.connect(self._path) as c:
+            rows = c.execute(
+                "SELECT id, role, owner, created FROM api_keys ORDER BY created"
+            ).fetchall()
+        return {"keys": [{"id": r[0], "role": r[1], "owner": r[2], "created": r[3]}
+                         for r in rows]}
+
+    def revoke_key(self, kid):
+        with self._lock, sqlite3.connect(self._path) as c:
+            cur = c.execute("DELETE FROM api_keys WHERE id=?", (kid,))
+            return cur.rowcount > 0
+
 
 def _load_keys(keys):
-    """Resolve the {key: role} map from arg or env; else make an admin key."""
+    """Resolve static keys to {key: (role, owner)} from arg or env; else make
+    an admin key. Values may be a role string or a {role, owner} dict."""
+    def norm(key, val):
+        if isinstance(val, dict):
+            role, owner = val.get("role", "read"), val.get("owner", "root")
+        else:
+            role, owner = val, "root"
+        if role not in ROLES:
+            raise ValueError(f"unknown role {role!r} (use read/write/admin)")
+        return role, owner
+
+    resolved = {}
     if keys:
-        resolved = dict(keys)
+        for k, v in keys.items():
+            resolved[k] = norm(k, v)
     elif os.environ.get("BDATA_API_KEYS"):
-        resolved = {}
         for pair in os.environ["BDATA_API_KEYS"].split(","):
             k, _, role = pair.partition(":")
             if k.strip():
-                resolved[k.strip()] = (role.strip() or "read")
+                resolved[k.strip()] = norm(k, role.strip() or "read")
     else:
         key = secrets.token_urlsafe(24)
         print(f"[bdata-api] no keys configured — generated admin key: {key}")
-        resolved = {key: "admin"}
-    for role in resolved.values():
-        if role not in ROLES:
-            raise ValueError(f"unknown role {role!r} (use read/write/admin)")
+        resolved[key] = ("admin", "root")
     return resolved
+
+
+def _resolve_secrets(p):
+    """Expand ``env:VAR`` references in connection fields from the environment,
+    so a secret (password in a conninfo, a URL token) never has to travel in
+    the request body or appear in logs."""
+    out = dict(p)
+    for field in ("path", "conninfo", "url", "uri", "base_url"):
+        v = out.get(field)
+        if isinstance(v, str) and v.startswith("env:"):
+            name = v[4:]
+            if name not in os.environ:
+                raise ValueError(f"environment variable {name!r} not set (for {field})")
+            out[field] = os.environ[name]
+    return out
 
 
 # (method, path) -> (min_role, handler_name)
@@ -191,6 +255,9 @@ ROUTES = {
     ("POST", "/api/catalog/snapshot"): ("write", "catalog_snapshot_save"),
     ("GET", "/api/metrics"): ("read", "metrics"),
     ("GET", "/api/audit"): ("admin", "audit"),
+    ("GET", "/api/keys"): ("admin", "keys_list"),
+    ("POST", "/api/keys/create"): ("admin", "keys_create"),
+    ("POST", "/api/keys/revoke"): ("admin", "keys_revoke"),
     ("GET", "/api/projects"): ("read", "projects_list"),
     ("POST", "/api/query"): ("read", "query"),
     ("POST", "/api/search"): ("read", "search"),
@@ -232,12 +299,21 @@ def serve_api(port=8900, host="127.0.0.1", keys=None, setup=None,
             self.end_headers()
             self.wfile.write(body)
 
-        def _role(self):
-            return key_map.get(self.headers.get("X-API-Key", ""))
+        def _auth(self):
+            """Resolve (role, owner) from a static or persisted key, or None."""
+            key = self.headers.get("X-API-Key", "")
+            if key in key_map:
+                return key_map[key]
+            return meta.resolve_key(key)  # persisted, hashed
 
         def _body(self):
             n = int(self.headers.get("Content-Length", 0))
             return json.loads(self.rfile.read(n) or b"{}") if n else {}
+
+        def _pdir(self):
+            """Per-owner projects directory (isolation); admin keeps its own too."""
+            safe = "".join(ch for ch in self._owner if ch.isalnum() or ch in "-_") or "root"
+            return os.path.join(projects_dir, safe)
 
         def _dispatch(self, method):
             path = urlparse(self.path).path
@@ -245,9 +321,10 @@ def serve_api(port=8900, host="127.0.0.1", keys=None, setup=None,
             if not route:
                 return self._send(404, {"error": "not found"})
             min_role, name = route
-            role = self._role()
-            if role is None:
+            auth = self._auth()
+            if auth is None:
                 return self._send(401, {"error": "missing or invalid API key"})
+            role, self._owner = auth
             if ROLES[role] < ROLES[min_role]:
                 return self._send(403, {"error": f"requires role {min_role}"})
             try:
@@ -293,6 +370,18 @@ def serve_api(port=8900, host="127.0.0.1", keys=None, setup=None,
         def h_audit(self, p, role):
             return meta.audits()
 
+        def h_keys_list(self, p, role):
+            return meta.list_keys()
+
+        def h_keys_create(self, p, role):
+            r = p.get("role", "read")
+            if r not in ROLES:
+                raise ValueError(f"unknown role {r!r}")
+            return meta.add_key(r, p.get("owner", "root"))
+
+        def h_keys_revoke(self, p, role):
+            return {"ok": meta.revoke_key(p["id"])}
+
         def h_query(self, p, role):
             sql = p.get("sql", "")
             t0 = time.perf_counter()
@@ -312,17 +401,18 @@ def serve_api(port=8900, host="127.0.0.1", keys=None, setup=None,
             return executor.run(lambda e: column_stats(e, p["view"]))
 
         def h_projects_list(self, p, role):
-            return {"projects": _list_projects(projects_dir)}
+            return {"projects": _list_projects(self._pdir())}
 
         def h_projects_save(self, p, role):
-            _save_project(projects_dir, p["name"], p.get("sources", []))
-            return {"ok": True, "projects": _list_projects(projects_dir)}
+            _save_project(self._pdir(), p["name"], p.get("sources", []))
+            return {"ok": True, "projects": _list_projects(self._pdir())}
 
         def h_projects_load(self, p, role):
-            return executor.run(lambda e: _load_project(e, projects_dir, p["name"]))
+            return executor.run(lambda e: _load_project(e, self._pdir(), p["name"]))
 
         def h_sources_add(self, p, role):
-            executor.run(lambda e: _add_source(e, p))
+            resolved = _resolve_secrets(p)
+            executor.run(lambda e: _add_source(e, resolved))
             return {"ok": True}
 
         def h_sources_remove(self, p, role):

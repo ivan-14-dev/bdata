@@ -274,9 +274,17 @@ La clé passe dans l'en-tête `X-API-Key`. Les clés viennent de l'argument
 est générée et affichée au démarrage. Lancement en ligne de commande :
 `python -m bdata_analysis.server --config engine.json`.
 
+Sécurité : l'admin gère les clés à chaud (`/api/keys/create`, `GET /api/keys`,
+`/api/keys/revoke`) ; les clés sont stockées **hachées** (le secret n'est
+montré qu'à la création), chaque clé a un **propriétaire** et les **projets sont
+isolés par propriétaire**. Les champs de connexion acceptent des références
+`env:VAR` résolues côté serveur (le secret ne transite jamais dans la requête,
+n'apparaît pas dans les logs). Toute action mutante est tracée dans le journal
+d'audit.
+
 Points d'entrée : `GET /api/health · /api/catalog[?counts=1] ·
-/api/catalog/snapshot · /api/metrics · /api/audit · /api/projects` ; `POST /api/query ·
-/api/search · /api/stats · /api/catalog/snapshot · /api/sources/add ·
+/api/catalog/snapshot · /api/metrics · /api/audit · /api/keys · /api/projects` ;
+`POST /api/query · /api/search · /api/stats · /api/catalog/snapshot · /api/sources/add ·
 /api/sources/remove · /api/views/create · /api/rows/{insert,update,delete} ·
 /api/columns/{add,drop} · /api/projects/{save,load}`. Les rôles : `read` lit,
 `write` écrit (lignes, colonnes, vues, sources, projets), `admin` gère tout

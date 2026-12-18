@@ -29,6 +29,10 @@ follow [Semantic Versioning](https://semver.org/) once it reaches 1.0.
   the roadmap.
 - Per-column statistics: `column_stats(engine, view)` (row total, nulls,
   distinct, in one scan) and the API endpoint `POST /api/stats`.
+- Security: runtime API-key management (hashed storage, create/list/revoke via
+  admin-only `/api/keys/*`), an owner on every key with **per-owner project
+  isolation**, and `env:VAR` secret references for connection fields (resolved
+  server-side, never sent in a request or logged).
 - Guarded writes (`UPDATE`/`DELETE`/`INSERT`/`ALTER`) behind a read-only switch.
 - Saved views; cross-source advanced search (casts every column to text).
 - `Project` library — group several databases (auto-discovering their tables),
