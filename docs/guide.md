@@ -69,10 +69,18 @@ devient la vue `alias_table`, interrogeable en SQL.
 | `add_mongo(alias, uri, db)` | MongoDB | tables = collections ; champs top-level = colonnes (type inféré) |
 | `add_elastic(alias, base_url)` | Elasticsearch | tables = index ; champs de `_source` = colonnes ; `match_all` plafonné à 10 000 hits |
 
-> MongoDB et Elasticsearch compilent et suivent le même modèle que les autres connecteurs, mais ne sont pas couverts par les tests automatiques (pas de serveur Mongo/ES dans l'environnement de CI).
+> MongoDB et Elasticsearch suivent le même modèle que les autres connecteurs. Ils sont couverts par un job d'intégration CI dédié (services Docker Mongo + Elasticsearch, données semées) ; les tests Rust correspondants sont ignorés hors CI, sauf si `BDATA_MONGO_URI` / `BDATA_ES_URL` sont définis.
 
 Les connecteurs fichiers exposent **une table** (le nom du fichier sans
 extension), renvoyé par `add_csv`/`add_parquet`/`add_json`/`add_excel`.
+
+### Types de colonnes
+
+Chaque colonne est ramenée à un type logique, mappé vers Arrow en un seul
+endroit (`rowset.rs`) : entier, flottant, texte, booléen, date, timestamp,
+**binaire** (BLOB/`bytea`) et **heure** (`time`). Côté PostgreSQL : `uuid`
+et `json`/`jsonb` sont exposés en texte, `bytea` en binaire, `time` en heure,
+`numeric` en flottant. Tout type non reconnu retombe proprement en texte.
 
 ## Croiser plusieurs sources
 
@@ -211,6 +219,27 @@ bdata> .load rh clients
 bdata> SELECT nom FROM rh_clients WHERE ville = 'Douala'
 bdata> .quit
 ```
+
+## Dashboard
+
+`web/dashboard.html` est le tableau de bord complet (style Supabase) :
+sources, tables (parcours, édition, insertion/suppression de lignes,
+filtres, pagination), éditeur SQL, création de vues, graphiques,
+**recherche avancée cross-sources** et **gestion de projets**.
+
+```python
+from bdata_analysis import serve_dashboard
+httpd = serve_dashboard(eng, "web/dashboard.html", port=8000,
+                        projects_dir="projects",   # où sont stockés les projets
+                        token=None)                # ou un jeton pour protéger l'accès
+httpd.serve_forever()   # sur le thread qui possède le moteur
+```
+
+Depuis la section **Projets**, on enregistre l'ensemble des bases
+connectées sous un nom (fichier `projects/<nom>.bdata.json`) et on bascule
+d'un projet à l'autre : charger un projet reconnecte ses bases. Avec un
+`token`, ouvrez le dashboard via `http://127.0.0.1:8000/?token=…` (il est
+aussi accepté dans l'en-tête `X-BDATA-Token`).
 
 ## Explorateur visuel
 

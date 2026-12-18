@@ -22,3 +22,18 @@ fn table_builder_mixed_types_including_date() {
     assert_eq!(batch.schema().field(1).data_type().to_string(), "Utf8");
     assert_eq!(batch.schema().field(2).data_type().to_string(), "Boolean");
 }
+
+#[test]
+fn table_builder_binary_and_time() {
+    let mut tb = TableBuilder::new(&[
+        ("blob".to_string(), LType::Binary),
+        ("heure".to_string(), LType::Time),
+    ]);
+    tb.push_row([Value::Bytes(vec![1, 2, 3]), Value::Time(45_000_000_000)]);
+    tb.push_row([Value::Null, Value::Null]);
+
+    let batch = tb.finish().unwrap();
+    assert_eq!(batch.num_rows(), 2);
+    assert_eq!(batch.schema().field(0).data_type().to_string(), "Binary");
+    assert!(batch.schema().field(1).data_type().to_string().starts_with("Time64"));
+}

@@ -146,6 +146,7 @@ const ICONS={
   sql:'<polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/>',
   chart:'<line x1="3" x2="3" y1="3" y2="21"/><line x1="3" x2="21" y1="21" y2="21"/><rect x="7" y="11" width="3" height="6"/><rect x="12" y="7" width="3" height="10"/><rect x="17" y="13" width="3" height="4"/>',
   search:'<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+  project:'<path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
   schema:'<circle cx="6" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><circle cx="6" cy="18" r="3"/><path d="M9 6h6a3 3 0 0 1 3 3v6M6 9v6"/>',
   key:'<circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/>',
   link:'<path d="M9 17H7A5 5 0 0 1 7 7h2"/><path d="M15 7h2a5 5 0 1 1 0 10h-2"/><line x1="8" x2="16" y1="12" y2="12"/>'
@@ -172,9 +173,10 @@ const DEMO={
 let CAT=DEMO, LIVE=false, WRITES=false, colorOf={};
 let tbState={view:null,filters:[],page:0,size:50};
 let chartInst=null;
+let PROJECT_SOURCES=[];   // sources connectées via l'UI (pour sauver un projet)
 const OPS=["=","<>","<","<=",">",">=","LIKE"];
 function jsLit(v){const s=String(v);if(/^-?\d+(\.\d+)?$/.test(s))return s;return "'"+s.replace(/'/g,"''")+"'";}
-const NAV=[["home","Accueil"],["source","Sources"],["table","Tables"],["search","Recherche"],["sql","Éditeur SQL"],["chart","Graphiques"],["schema","Schéma"]];
+const NAV=[["home","Accueil"],["project","Projets"],["source","Sources"],["table","Tables"],["search","Recherche"],["sql","Éditeur SQL"],["chart","Graphiques"],["schema","Schéma"]];
 let current="home";
 
 function colors(){colorOf={};(CAT.sources||[]).forEach((s,i)=>colorOf[s.alias]=PALETTE[i%PALETTE.length]);
@@ -182,15 +184,23 @@ function colors(){colorOf={};(CAT.sources||[]).forEach((s,i)=>colorOf[s.alias]=P
 function fksOf(t){const s=new Set();CAT.relations.forEach(r=>{if(r.from_view===t.view)s.add(r.from_col);});return s;}
 function pksOf(t){const s=new Set();t.columns.forEach(c=>{if(c.name==="id")s.add(c.name);});CAT.relations.forEach(r=>{if(r.to_view===t.view)s.add(r.to_col);});return s;}
 
+const TOK=new URLSearchParams(location.search).get("token");
+const AUTH=TOK?{"X-BDATA-Token":TOK}:{};
 async function runQuery(sql){ return post("query",{sql}); }
 async function post(route,body){
-  const r=await fetch(route,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  const r=await fetch(route,{method:"POST",headers:{"Content-Type":"application/json",...AUTH},body:JSON.stringify(body)});
+  const j=await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error(j.error||("HTTP "+r.status));
+  return j;
+}
+async function getJSON(route){
+  const r=await fetch(route,{cache:"no-store",headers:AUTH});
   const j=await r.json().catch(()=>({}));
   if(!r.ok) throw new Error(j.error||("HTTP "+r.status));
   return j;
 }
 async function reloadCatalog(){
-  try{const r=await fetch("catalog.json",{cache:"no-store"});if(r.ok){const c=await r.json();if(c&&c.tables){CAT=c;colors();}}}catch(e){}
+  try{const c=await getJSON("catalog.json");if(c&&c.tables){CAT=c;colors();}}catch(e){}
 }
 function toCSV(cols,rows){
   const q=s=>{s=s==null?"":String(s);return /[",\n]/.test(s)?'"'+s.replace(/"/g,'""')+'"':s;};
@@ -253,6 +263,7 @@ function setTitle(t,sub){document.getElementById("vtitle").textContent=t;documen
 function renderView(){
   const c=document.getElementById("content");c.innerHTML="";
   if(current==="home")return viewHome(c);
+  if(current==="project")return viewProjects(c);
   if(current==="source")return viewSources(c);
   if(current==="table")return viewTables(c);
   if(current==="search")return viewSearch(c);
@@ -276,6 +287,63 @@ function srcCard(alias,removable){
     tbls.map(t=>`<div class="tbl"><span>${esc(t.table)}</span><span>${t.columns.length} col.</span></div>`).join("")+`</div>`;
 }
 const SRC_FIELDS={sqlite:["path"],csv:["path"],parquet:["path"],json:["path"],excel:["path"],postgres:["conninfo"],redis:["url"],mongo:["uri","db"],elastic:["base_url"]};
+function viewProjects(c){
+  setTitle("Projets", "regroupe plusieurs bases et bascule de l'une à l'autre");
+  if(!LIVE){
+    c.innerHTML='<div class="msg">Mode démo — lance <code>serve_dashboard</code> pour créer et charger des projets.</div>';
+    return;
+  }
+  const current=(CAT.sources||[]).map(s=>s.alias);
+  c.innerHTML=`
+    <div class="srcgrid" style="margin-bottom:18px">
+      <div class="srccard" style="min-width:280px">
+        <div style="font-weight:600;margin-bottom:6px">Projet courant</div>
+        <div class="msg" style="margin:0 0 10px">${current.length?current.map(esc).join(" · "):"aucune base connectée"}</div>
+        <div class="sqlbar" style="padding:0">
+          <input id="pName" placeholder="nom du projet" style="flex:1;max-width:220px;background:var(--panel-2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:8px 10px;font-size:13px">
+          <button class="run" id="pSave">Enregistrer</button>
+        </div>
+        <div class="msg" id="pMsg" style="margin-top:8px"></div>
+      </div>
+    </div>
+    <h2 class="sec" style="text-transform:none;margin:4px 0 8px">Projets enregistrés</h2>
+    <div id="pList" class="srcgrid"><div class="msg">chargement…</div></div>`;
+
+  const refresh=async()=>{
+    try{
+      const j=await getJSON("projects.json");
+      const list=document.getElementById("pList");
+      if(!j.projects||!j.projects.length){list.innerHTML='<div class="msg">Aucun projet enregistré pour l\'instant.</div>';return;}
+      list.innerHTML="";
+      j.projects.forEach(p=>{
+        const card=document.createElement("div");card.className="srccard";card.style.minWidth="220px";
+        card.innerHTML=`<div style="font-weight:600">${ic("project","#3ecf8e","ic")} ${esc(p.name)}</div>
+          <div class="msg" style="margin:6px 0 10px">${p.sources} base(s)</div>
+          <button class="chip" data-name="${esc(p.name)}">Charger ▸</button>`;
+        card.querySelector("button").onclick=async(e)=>{
+          const name=e.target.dataset.name;
+          try{const res=await post("load_project",{name});
+            PROJECT_SOURCES=res.sources||[];
+            await reloadCatalog();
+            current="source";renderNav();renderView();
+          }catch(err){alert(err.message);}
+        };
+        list.appendChild(card);
+      });
+    }catch(e){document.getElementById("pList").innerHTML='<div class="msg err">'+esc(e.message)+'</div>';}
+  };
+
+  document.getElementById("pSave").onclick=async()=>{
+    const name=document.getElementById("pName").value.trim();
+    const msg=document.getElementById("pMsg");
+    if(!name){msg.textContent="nom requis";return;}
+    if(!PROJECT_SOURCES.length){msg.textContent="ajoute d'abord des bases dans Sources (seules les bases connectées via l'UI sont enregistrées).";return;}
+    try{await post("save_project",{name,sources:PROJECT_SOURCES});msg.textContent="projet « "+name+" » enregistré.";refresh();}
+    catch(e){msg.textContent=e.message;}
+  };
+  refresh();
+}
+
 function viewSources(c){
   setTitle("Sources", CAT.sources.length+" source(s)");
   const form=LIVE?`<div class="addform">
@@ -296,12 +364,16 @@ function viewSources(c){
       if(!body.alias){document.getElementById("asMsg").textContent="alias requis";return;}
       fieldsBox.querySelectorAll("input[data-k]").forEach(i=>body[i.dataset.k]=i.value.trim());
       document.getElementById("asMsg").textContent="ajout…";
-      try{await post("add_source",body);await reloadCatalog();renderView();}
+      try{await post("add_source",body);
+        PROJECT_SOURCES=PROJECT_SOURCES.filter(s=>s.alias!==body.alias).concat([body]);
+        await reloadCatalog();renderView();}
       catch(e){document.getElementById("asMsg").textContent=e.message;}
     };
     c.querySelectorAll(".srccard .rm").forEach(b=>b.onclick=async()=>{
       if(!confirm("Supprimer la source "+b.dataset.alias+" ?"))return;
-      try{await post("remove_source",{alias:b.dataset.alias});await reloadCatalog();renderView();}catch(e){alert(e.message);}
+      try{await post("remove_source",{alias:b.dataset.alias});
+        PROJECT_SOURCES=PROJECT_SOURCES.filter(s=>s.alias!==b.dataset.alias);
+        await reloadCatalog();renderView();}catch(e){alert(e.message);}
     });
   }
 }

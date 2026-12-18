@@ -16,8 +16,8 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use datafusion::arrow::array::{
-    ArrayRef, BooleanBuilder, Date32Builder, Float64Builder, Int64Builder, StringBuilder,
-    TimestampMicrosecondBuilder,
+    ArrayRef, BinaryBuilder, BooleanBuilder, Date32Builder, Float64Builder, Int64Builder,
+    StringBuilder, Time64MicrosecondBuilder, TimestampMicrosecondBuilder,
 };
 use datafusion::arrow::datatypes::{DataType, Field, Schema, TimeUnit};
 use datafusion::arrow::record_batch::RecordBatch;
@@ -34,6 +34,10 @@ pub enum Value {
     Date(i32),
     /// Microseconds since the Unix epoch (Arrow Timestamp, UTC-naive).
     Timestamp(i64),
+    /// Raw bytes (Arrow Binary) — BLOB/bytea.
+    Bytes(Vec<u8>),
+    /// Microseconds since midnight (Arrow Time64).
+    Time(i64),
 }
 
 /// A logical column type. Maps to exactly one Arrow `DataType`.
@@ -45,6 +49,8 @@ pub enum LType {
     Bool,
     Date,
     Timestamp,
+    Binary,
+    Time,
 }
 
 impl LType {
@@ -56,6 +62,8 @@ impl LType {
             LType::Bool => DataType::Boolean,
             LType::Date => DataType::Date32,
             LType::Timestamp => DataType::Timestamp(TimeUnit::Microsecond, None),
+            LType::Binary => DataType::Binary,
+            LType::Time => DataType::Time64(TimeUnit::Microsecond),
         }
     }
 }
@@ -67,6 +75,8 @@ enum ColBuilder {
     Bool(BooleanBuilder),
     Date(Date32Builder),
     Ts(TimestampMicrosecondBuilder),
+    Bin(BinaryBuilder),
+    Time(Time64MicrosecondBuilder),
 }
 
 impl ColBuilder {
@@ -78,6 +88,8 @@ impl ColBuilder {
             LType::Bool => ColBuilder::Bool(BooleanBuilder::new()),
             LType::Date => ColBuilder::Date(Date32Builder::new()),
             LType::Timestamp => ColBuilder::Ts(TimestampMicrosecondBuilder::new()),
+            LType::Binary => ColBuilder::Bin(BinaryBuilder::new()),
+            LType::Time => ColBuilder::Time(Time64MicrosecondBuilder::new()),
         }
     }
 
@@ -105,6 +117,8 @@ impl ColBuilder {
                 Value::Bool(x) => b.append_value(x.to_string()),
                 Value::Date(d) => b.append_value(d.to_string()),
                 Value::Timestamp(t) => b.append_value(t.to_string()),
+                Value::Bytes(bytes) => b.append_value(String::from_utf8_lossy(&bytes)),
+                Value::Time(t) => b.append_value(t.to_string()),
                 Value::Null => b.append_null(),
             },
             ColBuilder::Bool(b) => match v {
@@ -122,6 +136,16 @@ impl ColBuilder {
                 Value::Int(x) => b.append_value(x),
                 _ => b.append_null(),
             },
+            ColBuilder::Bin(b) => match v {
+                Value::Bytes(bytes) => b.append_value(&bytes),
+                Value::Text(s) => b.append_value(s.as_bytes()),
+                _ => b.append_null(),
+            },
+            ColBuilder::Time(b) => match v {
+                Value::Time(t) => b.append_value(t),
+                Value::Int(x) => b.append_value(x),
+                _ => b.append_null(),
+            },
         }
     }
 
@@ -133,6 +157,8 @@ impl ColBuilder {
             ColBuilder::Bool(b) => Arc::new(b.finish()),
             ColBuilder::Date(b) => Arc::new(b.finish()),
             ColBuilder::Ts(b) => Arc::new(b.finish()),
+            ColBuilder::Bin(b) => Arc::new(b.finish()),
+            ColBuilder::Time(b) => Arc::new(b.finish()),
         }
     }
 }

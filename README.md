@@ -116,14 +116,24 @@ p.save("shop.bdata.json")               # persist the project structure
 | `add_mongo(alias, uri, db)` | MongoDB |
 | `add_elastic(alias, base_url)` | Elasticsearch |
 
+Column types are normalized to Arrow in one place: int, float, text, bool,
+date, timestamp, **binary** (BLOB / `bytea`) and **time**. PostgreSQL `uuid`
+and `json`/`jsonb` surface as text; unknown types fall back to text.
+
 ## Dashboard & CLI
 
 ```python
 # Supabase-style web dashboard, wired to the live engine
 from bdata_analysis import serve_dashboard
-httpd = serve_dashboard(eng, "web/dashboard.html", port=8000)
+httpd = serve_dashboard(eng, "web/dashboard.html", port=8000,
+                        projects_dir="projects", token=None)
 httpd.serve_forever()          # open http://127.0.0.1:8000
 ```
+
+The dashboard covers sources, tables (browse / edit / insert / delete,
+filters, pagination), SQL editor, views, charts, cross-source search and
+**projects** (save a set of databases under a name and switch between them).
+Pass a `token` to require `?token=…` (or an `X-BDATA-Token` header).
 
 ```bash
 cargo run -p bdata-core --bin bdata     # interactive REPL

@@ -2,7 +2,7 @@
 //! pushdown. Row building goes through the shared [`crate::rowset`].
 
 use anyhow::Result;
-use chrono::{DateTime, NaiveDate, NaiveDateTime, Utc};
+use chrono::{DateTime, NaiveDate, NaiveDateTime, NaiveTime, Timelike, Utc};
 use datafusion::arrow::datatypes::SchemaRef;
 use datafusion::arrow::record_batch::RecordBatch;
 use postgres::types::Type;
@@ -14,7 +14,7 @@ use super::Connector;
 use crate::rowset::{LType, TableBuilder, Value};
 
 #[derive(Clone, Copy)]
-enum RK { I16, I32, I64, F32, F64, Bool, Date, Ts, TsTz, Numeric, Text }
+enum RK { I16, I32, I64, F32, F64, Bool, Date, Ts, TsTz, Numeric, Time, Bytea, Uuid, Json, Text }
 
 fn kind_of(ty: &Type) -> RK {
     if ty == &Type::INT2 { RK::I16 }
@@ -27,6 +27,10 @@ fn kind_of(ty: &Type) -> RK {
     else if ty == &Type::TIMESTAMP { RK::Ts }
     else if ty == &Type::TIMESTAMPTZ { RK::TsTz }
     else if ty == &Type::NUMERIC { RK::Numeric }
+    else if ty == &Type::TIME { RK::Time }
+    else if ty == &Type::BYTEA { RK::Bytea }
+    else if ty == &Type::UUID { RK::Uuid }
+    else if ty == &Type::JSON || ty == &Type::JSONB { RK::Json }
     else { RK::Text }
 }
 
@@ -37,7 +41,9 @@ fn ltype(rk: RK) -> LType {
         RK::Bool => LType::Bool,
         RK::Date => LType::Date,
         RK::Ts | RK::TsTz => LType::Timestamp,
-        RK::Text => LType::Text,
+        RK::Time => LType::Time,
+        RK::Bytea => LType::Binary,
+        RK::Uuid | RK::Json | RK::Text => LType::Text,
     }
 }
 
@@ -90,6 +96,16 @@ impl PostgresConnector {
                         Some(n) => n.to_f64().map(Value::Float).unwrap_or(Value::Null),
                         None => Value::Null,
                     },
+                    RK::Time => match row.try_get::<_, Option<NaiveTime>>(i)? {
+                        Some(t) => Value::Time(
+                            t.num_seconds_from_midnight() as i64 * 1_000_000
+                                + (t.nanosecond() as i64) / 1_000,
+                        ),
+                        None => Value::Null,
+                    },
+                    RK::Bytea => row.try_get::<_, Option<Vec<u8>>>(i)?.map(Value::Bytes).unwrap_or(Value::Null),
+                    RK::Uuid => match row.try_get::<_, Option<uuid::Uuid>>(i) { Ok(Some(u)) => Value::Text(u.to_string()), _ => Value::Null },
+                    RK::Json => match row.try_get::<_, Option<serde_json::Value>>(i) { Ok(Some(j)) => Value::Text(j.to_string()), _ => Value::Null },
                     RK::Text => match row.try_get::<_, Option<String>>(i) { Ok(Some(s)) => Value::Text(s), _ => Value::Null },
                 };
                 builder.push_cell(i, v);

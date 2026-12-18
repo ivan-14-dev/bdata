@@ -138,11 +138,20 @@ def serve_explorer(engine, html_path: str, port: int = 8000):
     return httpd
 
 
-def serve_dashboard(engine, html_path: str, port: int = 8000):
+def serve_dashboard(engine, html_path: str, port: int = 8000,
+                    projects_dir: str = "projects", token: str = None):
     """Serve the Supabase-style dashboard wired to a live engine.
 
     Endpoints: `GET /` (the dashboard), `GET /catalog.json` (live
-    catalog), `POST /query` with `{"sql": "..."}` → `{"columns", "rows"}`.
+    catalog), `GET /projects.json` (saved projects), `POST /query`,
+    `/add_source`, `/remove_source`, `/create_view`, `/insert_row`,
+    `/delete_row`, `/update`, `/set_read_only`, `/search`,
+    `/save_project`, `/load_project`.
+
+    `projects_dir` is where projects are saved (created on demand).
+    `token`, if set, must be sent by the UI as the `X-BDATA-Token`
+    header (or `?token=` query) on every request, else the server
+    replies 401 — a simple guard for non-local exposure.
 
     Returns the server; call `httpd.serve_forever()` **on the thread that
     owns the engine** (handlers run there and call the engine directly).
@@ -151,6 +160,7 @@ def serve_dashboard(engine, html_path: str, port: int = 8000):
     import http.server
     import json
     import socketserver
+    from urllib.parse import urlparse, parse_qs
 
     with open(html_path, "rb") as f:
         html = f.read()
@@ -158,6 +168,16 @@ def serve_dashboard(engine, html_path: str, port: int = 8000):
     class Handler(http.server.BaseHTTPRequestHandler):
         def log_message(self, *a):
             pass
+
+        def _authed(self):
+            if not token:
+                return True
+            q = parse_qs(urlparse(self.path).query)
+            given = self.headers.get("X-BDATA-Token") or (q.get("token") or [None])[0]
+            if given == token:
+                return True
+            self._send(401, b'{"error":"unauthorized"}', "application/json")
+            return False
 
         def _send(self, code, body, ctype):
             self.send_response(code)
@@ -167,11 +187,16 @@ def serve_dashboard(engine, html_path: str, port: int = 8000):
             self.wfile.write(body)
 
         def do_GET(self):
+            if not self._authed():
+                return
             path = self.path.split("?")[0]
             if path in ("/", "/index.html", "/dashboard.html"):
                 self._send(200, html, "text/html; charset=utf-8")
             elif path == "/catalog.json":
                 body = json.dumps(catalog(engine)).encode("utf-8")
+                self._send(200, body, "application/json")
+            elif path == "/projects.json":
+                body = json.dumps({"projects": _list_projects(projects_dir)}).encode("utf-8")
                 self._send(200, body, "application/json")
             else:
                 self._send(404, b"not found", "text/plain")
@@ -182,6 +207,8 @@ def serve_dashboard(engine, html_path: str, port: int = 8000):
             return json.loads(raw or b"{}")
 
         def do_POST(self):
+            if not self._authed():
+                return
             route = self.path.split("?")[0]
             try:
                 payload = self._json_body()
@@ -211,6 +238,11 @@ def serve_dashboard(engine, html_path: str, port: int = 8000):
                     result = {"ok": True}
                 elif route == "/search":
                     result = _search(engine, payload.get("term", ""), payload.get("limit", 50))
+                elif route == "/save_project":
+                    _save_project(projects_dir, payload["name"], payload.get("sources", []))
+                    result = {"ok": True, "projects": _list_projects(projects_dir)}
+                elif route == "/load_project":
+                    result = _load_project(engine, projects_dir, payload["name"])
                 else:
                     self._send(404, b"not found", "text/plain")
                     return
@@ -248,6 +280,63 @@ def _add_source(engine, p):
         if a == alias:
             for table in tables:
                 engine.load(alias, table)
+
+
+# ---- dashboard projects (named sets of databases, saved as JSON) ----------
+
+def _projects_path(projects_dir, name=None):
+    import os
+    os.makedirs(projects_dir, exist_ok=True)
+    if name is None:
+        return projects_dir
+    safe = "".join(c for c in name if c.isalnum() or c in " -_").strip() or "projet"
+    return os.path.join(projects_dir, safe + ".bdata.json")
+
+
+def _list_projects(projects_dir):
+    import json
+    import os
+    out = []
+    if not os.path.isdir(projects_dir):
+        return out
+    for fn in sorted(os.listdir(projects_dir)):
+        if fn.endswith(".bdata.json"):
+            try:
+                cfg = json.load(open(os.path.join(projects_dir, fn)))
+                out.append({"name": cfg.get("name", fn[:-11]),
+                            "sources": len(cfg.get("sources", []))})
+            except Exception:
+                continue
+    return out
+
+
+def _save_project(projects_dir, name, sources):
+    """Persist a project (name + its source specs) sent by the dashboard."""
+    import json
+    path = _projects_path(projects_dir, name)
+    with open(path, "w") as f:
+        json.dump({"name": name, "sources": sources}, f, ensure_ascii=False, indent=2)
+
+
+def _load_project(engine, projects_dir, name):
+    """Replace the engine's connected sources with those of a saved project."""
+    import json
+    path = _projects_path(projects_dir, name)
+    cfg = json.load(open(path))
+    for alias, _tables in list(engine.sources()):   # drop current sources
+        try:
+            engine.remove_source(alias)
+        except Exception:
+            pass
+    loaded = []
+    for s in cfg.get("sources", []):
+        try:
+            _add_source(engine, s)
+            loaded.append(s.get("alias"))
+        except Exception as exc:
+            loaded.append(f"{s.get('alias')} (échec: {exc})")
+    return {"ok": True, "name": cfg.get("name", name), "loaded": loaded,
+            "sources": cfg.get("sources", [])}
 
 
 def _sql_literal(v):
@@ -440,28 +529,27 @@ class Project:
     def add(self, alias: str, type: str, tables=None, **fields):
         """Add one database/file to the project. `type` is one of
         sqlite/postgres/redis/mongo/elastic/csv/parquet/json/excel.
-        File types ignore `tables` (single auto-loaded table)."""
+
+        For a database you can pass `tables=[...]` to load only those; omit
+        it (or pass None) to auto-discover and load *every* table of that
+        source at connect() time. File types ignore `tables`."""
         if type not in _SPEC:
             raise ValueError(f"unknown source type: {type}")
         missing = [f for f in _SPEC[type] if f not in fields]
         if missing:
             raise ValueError(f"{type} source needs: {', '.join(missing)}")
-        if type not in _FILE_TYPES and not tables:
-            raise ValueError(
-                f"{type} source '{alias}' needs tables=[...] "
-                "(the tables/collections to load)")
         self.sources.append({
             "alias": alias, "type": type,
-            "tables": list(tables or []), **fields,
+            "tables": list(tables) if tables else [], **fields,
         })
         return self
 
-    # -- typed shortcuts -----------------------------------------------------
-    def sqlite(self, alias, path, tables):            return self.add(alias, "sqlite", tables, path=path)
-    def postgres(self, alias, conninfo, tables):      return self.add(alias, "postgres", tables, conninfo=conninfo)
-    def redis(self, alias, url, tables):              return self.add(alias, "redis", tables, url=url)
-    def mongo(self, alias, uri, db, tables):          return self.add(alias, "mongo", tables, uri=uri, db=db)
-    def elastic(self, alias, base_url, tables):       return self.add(alias, "elastic", tables, base_url=base_url)
+    # -- typed shortcuts (tables=None -> auto-discover every table) ----------
+    def sqlite(self, alias, path, tables=None):       return self.add(alias, "sqlite", tables, path=path)
+    def postgres(self, alias, conninfo, tables=None): return self.add(alias, "postgres", tables, conninfo=conninfo)
+    def redis(self, alias, url, tables=None):         return self.add(alias, "redis", tables, url=url)
+    def mongo(self, alias, uri, db, tables=None):     return self.add(alias, "mongo", tables, uri=uri, db=db)
+    def elastic(self, alias, base_url, tables=None):  return self.add(alias, "elastic", tables, base_url=base_url)
     def csv(self, alias, path):                       return self.add(alias, "csv", path=path)
     def parquet(self, alias, path):                   return self.add(alias, "parquet", path=path)
     def json(self, alias, path):                      return self.add(alias, "json", path=path)
@@ -484,6 +572,11 @@ class Project:
             elif t == "parquet":  s["tables"] = [eng.add_parquet(s["alias"], s["path"])]
             elif t == "json":     s["tables"] = [eng.add_json(s["alias"], s["path"])]
             elif t == "excel":    s["tables"] = [eng.add_excel(s["alias"], s["path"])]
+        # auto-discover tables for databases added without an explicit list
+        discovered = {alias: tabs for alias, tabs in eng.sources()}
+        for s in self.sources:
+            if not s["tables"]:
+                s["tables"] = discovered.get(s["alias"], [])
             for table in s["tables"]:
                 eng.load(s["alias"], table)
         self.engine = eng

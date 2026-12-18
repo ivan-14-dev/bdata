@@ -36,5 +36,63 @@ jobs:
         run: pip install maturin polars
       - name: Build and install the kernel
         run: maturin build -m crates/bdata-py/Cargo.toml -i python3 && pip install target/wheels/*.whl
+      - name: Install analysis layer + test deps
+        run: pip install -e "python/[polars,test]"
       - name: Smoke test
         run: python -c "import bdata; e=bdata.Engine(); print('bdata import OK')"
+      - name: Pytest (analysis layer)
+        run: python -m pytest python/tests -q
+
+  nosql:
+    name: Integration (MongoDB + Elasticsearch)
+    runs-on: ubuntu-latest
+    services:
+      mongo:
+        image: mongo:7
+        ports: ["27017:27017"]
+      elasticsearch:
+        image: docker.elastic.co/elasticsearch/elasticsearch:8.15.0
+        env:
+          discovery.type: single-node
+          xpack.security.enabled: "false"
+          ES_JAVA_OPTS: -Xms512m -Xmx512m
+        ports: ["9200:9200"]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+      - name: Wait for MongoDB
+        run: |
+          for i in $(seq 1 30); do
+            if (echo > /dev/tcp/127.0.0.1/27017) 2>/dev/null; then echo "mongo up"; break; fi
+            sleep 2
+          done
+      - name: Seed MongoDB
+        run: |
+          docker exec $(docker ps -qf ancestor=mongo:7) mongosh --quiet --eval '
+            db = db.getSiblingDB("bdata_it");
+            db.people.drop();
+            db.people.insertMany([
+              {nom:"Awa", ville:"Douala", age:30},
+              {nom:"Ben", ville:"Yaounde", age:25}
+            ]);'
+      - name: Wait for Elasticsearch
+        run: |
+          for i in $(seq 1 60); do
+            if curl -sf http://127.0.0.1:9200 >/dev/null; then echo "es up"; break; fi
+            sleep 3
+          done
+      - name: Seed Elasticsearch
+        run: |
+          curl -sf -XPUT http://127.0.0.1:9200/people/_doc/1 -H 'Content-Type: application/json' \
+            -d '{"nom":"Awa","ville":"Douala","age":30}' >/dev/null
+          curl -sf -XPUT http://127.0.0.1:9200/people/_doc/2 -H 'Content-Type: application/json' \
+            -d '{"nom":"Ben","ville":"Yaounde","age":25}' >/dev/null
+          curl -sf -XPOST http://127.0.0.1:9200/people/_refresh >/dev/null
+      - name: Run NoSQL integration tests
+        env:
+          BDATA_MONGO_URI: mongodb://127.0.0.1:27017
+          BDATA_ES_URL: http://127.0.0.1:9200
+        run: cargo test -p bdata-core --test nosql -- --nocapture
