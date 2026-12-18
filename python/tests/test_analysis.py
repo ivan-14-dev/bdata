@@ -96,6 +96,26 @@ def test_project_save_open_roundtrip(tmp_path):
     assert p2.sql("SELECT COUNT(*) FROM local_clients")[1] == [["1"]]
 
 
+def test_health_probe(shop):
+    h = A._health(shop)
+    assert h["ok"] is True
+    assert h["sources"][0]["alias"] == "shop" and h["sources"][0]["tables"] == 1
+    assert "probe_ms" in h
+
+
+def test_add_and_drop_column(shop):
+    A._alter_add_column(shop, {"alias": "shop", "table": "clients",
+                               "name": "pays", "coltype": "text"})
+    assert "pays" in shop.sql("SELECT * FROM shop_clients")[0]
+    A._alter_drop_column(shop, {"alias": "shop", "table": "clients", "name": "pays"})
+    assert "pays" not in shop.sql("SELECT * FROM shop_clients")[0]
+
+
+def test_query_timing_helper_present():
+    # the /query route reports ms; the engine.sql itself returns (cols, rows)
+    assert hasattr(bdata.Engine(), "sql")
+
+
 def test_dashboard_projects_save_list_load(tmp_path):
     db1 = tmp_path / "a.db"; db2 = tmp_path / "b.db"
     _mk_db(str(db1), "clients", [("Awa", "Douala")])

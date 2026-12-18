@@ -223,9 +223,19 @@ bdata> .quit
 ## Dashboard
 
 `web/dashboard.html` est le tableau de bord complet (style Supabase) :
-sources, tables (parcours, édition, insertion/suppression de lignes,
-filtres, pagination), éditeur SQL, création de vues, graphiques,
-**recherche avancée cross-sources** et **gestion de projets**.
+
+- **Tables** — éditeur type tableur : tri en cliquant sur l'en-tête, types
+  de colonnes affichés, compteur de lignes et temps d'exécution, filtres,
+  pagination, édition/insertion/suppression de lignes, et **ajout/suppression
+  de colonnes** (ALTER TABLE).
+- **Base de données** — santé des connexions par source, clés & relations
+  inférées, liste des tables & vues.
+- **Éditeur SQL** — snippets sauvegardés, raccourci ⌘/Ctrl+Entrée, modèles,
+  temps d'exécution, sauvegarde d'une requête comme vue.
+- **Recherche** — recherche avancée cross-sources (tous types confondus).
+- **Graphiques** — un graphique à partir d'une requête (Chart.js).
+- **Projets** — enregistrer/charger/basculer un ensemble de bases.
+- **Observabilité** — journal des requêtes, temps moyen, requête la plus lente.
 
 ```python
 from bdata_analysis import serve_dashboard

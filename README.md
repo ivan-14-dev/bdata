@@ -130,10 +130,13 @@ httpd = serve_dashboard(eng, "web/dashboard.html", port=8000,
 httpd.serve_forever()          # open http://127.0.0.1:8000
 ```
 
-The dashboard covers sources, tables (browse / edit / insert / delete,
-filters, pagination), SQL editor, views, charts, cross-source search and
-**projects** (save a set of databases under a name and switch between them).
-Pass a `token` to require `?token=…` (or an `X-BDATA-Token` header).
+The dashboard covers a spreadsheet-style **table editor** (sort, column types,
+row count, add / drop columns, edit / insert / delete, filters, pagination), a
+**Database** section (connection health, inferred keys & relations), an **SQL
+editor** (saved snippets, ⌘/Ctrl+Enter, execution time), cross-source
+**search**, **charts**, **projects** (save a set of databases and switch
+between them) and **observability** (query log + timings). Pass a `token` to
+require `?token=…` (or an `X-BDATA-Token` header).
 
 ```bash
 cargo run -p bdata-core --bin bdata     # interactive REPL

@@ -73,6 +73,9 @@
   table.grid th,table.grid td{border:1px solid var(--line);padding:6px 10px;text-align:left;white-space:nowrap}
   table.grid th{background:var(--head);position:sticky;top:0;font-weight:600}
   table.grid td{font-family:"JetBrains Mono",monospace;color:#d6d6d6}
+  table.grid th.sortable{cursor:pointer;user-select:none}
+  table.grid th.sortable:hover{color:var(--green)}
+  table.grid th .ty{font-size:9.5px;color:var(--muted);font-weight:400;font-family:"JetBrains Mono",monospace}
   table.grid td.editable{cursor:pointer}
   table.grid td.editable:hover{background:#21352b;outline:1px solid var(--green)}
   .rw{margin-left:auto;display:flex;align-items:center;gap:7px;font-size:12px;color:var(--muted);cursor:pointer}
@@ -147,6 +150,8 @@ const ICONS={
   chart:'<line x1="3" x2="3" y1="3" y2="21"/><line x1="3" x2="21" y1="21" y2="21"/><rect x="7" y="11" width="3" height="6"/><rect x="12" y="7" width="3" height="10"/><rect x="17" y="13" width="3" height="4"/>',
   search:'<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
   project:'<path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
+  database:'<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v6a9 3 0 0 0 18 0V5"/><path d="M3 11v6a9 3 0 0 0 18 0v-6"/>',
+  logs:'<path d="M3 3v18h18"/><path d="m7 15 3-4 3 3 4-6"/>',
   schema:'<circle cx="6" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><circle cx="6" cy="18" r="3"/><path d="M9 6h6a3 3 0 0 1 3 3v6M6 9v6"/>',
   key:'<circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/>',
   link:'<path d="M9 17H7A5 5 0 0 1 7 7h2"/><path d="M15 7h2a5 5 0 1 1 0 10h-2"/><line x1="8" x2="16" y1="12" y2="12"/>'
@@ -174,9 +179,17 @@ let CAT=DEMO, LIVE=false, WRITES=false, colorOf={};
 let tbState={view:null,filters:[],page:0,size:50};
 let chartInst=null;
 let PROJECT_SOURCES=[];   // sources connectées via l'UI (pour sauver un projet)
+// safe localStorage wrapper (artifact sandbox / served both tolerated)
+const LS={get(k,d){try{const v=localStorage.getItem("bdata."+k);return v?JSON.parse(v):d;}catch(e){return d;}},
+          set(k,v){try{localStorage.setItem("bdata."+k,JSON.stringify(v));}catch(e){}}};
+let QUERY_LOG=LS.get("log",[]);
+function logQuery(sql,ms,rows,ok){
+  QUERY_LOG.unshift({t:Date.now(),sql:String(sql).slice(0,500),ms,rows,ok});
+  QUERY_LOG=QUERY_LOG.slice(0,200);LS.set("log",QUERY_LOG);
+}
 const OPS=["=","<>","<","<=",">",">=","LIKE"];
 function jsLit(v){const s=String(v);if(/^-?\d+(\.\d+)?$/.test(s))return s;return "'"+s.replace(/'/g,"''")+"'";}
-const NAV=[["home","Accueil"],["project","Projets"],["source","Sources"],["table","Tables"],["search","Recherche"],["sql","Éditeur SQL"],["chart","Graphiques"],["schema","Schéma"]];
+const NAV=[["home","Accueil"],["project","Projets"],["source","Sources"],["table","Tables"],["database","Base de données"],["search","Recherche"],["sql","Éditeur SQL"],["chart","Graphiques"],["schema","Schéma"],["logs","Observabilité"]];
 let current="home";
 
 function colors(){colorOf={};(CAT.sources||[]).forEach((s,i)=>colorOf[s.alias]=PALETTE[i%PALETTE.length]);
@@ -212,19 +225,30 @@ function downloadCSV(cols,rows){
   document.body.appendChild(a);a.click();a.remove();
 }
 // Render a result grid with a toolbar (CSV / copy) and optional editable cells.
-function renderResult(container,cols,rows,edit){
+// opts (optional): {types:{col:type}, sort:{col,dir}, onSort:fn(col), total:N, ms:X}
+function renderResult(container,cols,rows,edit,opts){
+  opts=opts||{};
   if(!cols.length){container.innerHTML='<div class="msg">(aucune colonne)</div>';return;}
   const bar=document.createElement("div");bar.className="sqlbar";bar.style.marginBottom="8px";
-  bar.innerHTML=`<span class="rowcount">${rows.length} ligne(s)</span>
+  const count=(opts.total!=null&&opts.total!==rows.length)?`${rows.length} / ${opts.total} ligne(s)`:`${rows.length} ligne(s)`;
+  const timing=opts.ms!=null?`<span class="rowcount" style="margin-left:4px">· ${opts.ms} ms</span>`:"";
+  bar.innerHTML=`<span class="rowcount">${count}</span>${timing}
     <button class="chip" data-a="csv">⤓ CSV</button><button class="chip" data-a="copy">⧉ Copier</button>`;
   const wrap=document.createElement("div");wrap.className="result";
   const idIdx=edit?cols.indexOf(edit.idCol):-1;
   const del=edit&&edit.onDelete&&idIdx>=0;
-  wrap.innerHTML=`<table class="grid"><thead><tr>${del?'<th></th>':''}${cols.map(c=>`<th>${esc(c)}</th>`).join("")}</tr></thead>`+
+  const arrow=c=>opts.sort&&opts.sort.col===c?(opts.sort.dir==="ASC"?" ▲":" ▼"):"";
+  const th=cols.map(c=>{
+    const ty=opts.types&&opts.types[c]?`<span class="ty" style="margin-left:6px">${esc(opts.types[c])}</span>`:"";
+    const sortable=opts.onSort?' class="sortable" title="trier"':"";
+    return `<th data-col="${esc(c)}"${sortable}>${esc(c)}${ty}${arrow(c)}</th>`;
+  }).join("");
+  wrap.innerHTML=`<table class="grid"><thead><tr>${del?'<th></th>':''}${th}</tr></thead>`+
     `<tbody>${rows.map((r,ri)=>`<tr>${del?`<td><button class="rm" data-del="${esc(r[idIdx])}">✕</button></td>`:''}${r.map((v,ci)=>`<td data-r="${ri}" data-c="${ci}"${edit&&ci!==idIdx&&idIdx>=0?' class="editable" title="double-clic pour éditer"':''}>${esc(v)}</td>`).join("")}</tr>`).join("")}</tbody></table>`;
   container.innerHTML="";container.appendChild(bar);container.appendChild(wrap);
   bar.querySelector('[data-a=csv]').onclick=()=>downloadCSV(cols,rows);
   bar.querySelector('[data-a=copy]').onclick=()=>navigator.clipboard&&navigator.clipboard.writeText(toCSV(cols,rows));
+  if(opts.onSort)wrap.querySelectorAll("th.sortable").forEach(h=>h.onclick=()=>opts.onSort(h.dataset.col));
   if(del)wrap.querySelectorAll("button[data-del]").forEach(b=>b.onclick=()=>edit.onDelete(b.dataset.del));
   if(edit&&idIdx>=0){
     wrap.querySelectorAll("td.editable").forEach(td=>{
@@ -266,6 +290,8 @@ function renderView(){
   if(current==="project")return viewProjects(c);
   if(current==="source")return viewSources(c);
   if(current==="table")return viewTables(c);
+  if(current==="database")return viewDatabase(c);
+  if(current==="logs")return viewLogs(c);
   if(current==="search")return viewSearch(c);
   if(current==="sql")return viewSql(c);
   if(current==="chart")return viewChart(c);
@@ -393,7 +419,7 @@ function viewTables(c){
     showTable(it.dataset.v);
   });
 }
-function showTable(view){ tbState={view,filters:[],page:0,size:50}; renderTableView(); }
+function showTable(view){ tbState={view,filters:[],page:0,size:50,sort:null}; renderTableView(); }
 function renderTableView(){
   const t=CAT.tables.find(x=>x.view===tbState.view);const fks=fksOf(t),pks=pksOf(t);
   const hasId=t.columns.some(c=>c.name==="id");
@@ -401,8 +427,13 @@ function renderTableView(){
   m.innerHTML=`<h2 class="sec">${esc(t.table)} <span style="color:var(--muted);text-transform:none;font-weight:400">· ${esc(t.view)}</span></h2>`+
     t.columns.map(col=>{
       const i=pks.has(col.name)?ic("key","#eab308","ic"):fks.has(col.name)?ic("link","var(--green)","ic"):'<span style="width:15px;display:inline-block"></span>';
-      return `<div class="colrow">${i}<span>${esc(col.name)}</span><span class="ty">${esc(col.type)}</span></div>`;
+      const drop=(WRITES)?`<button class="rm dropcol" data-col="${esc(col.name)}" title="Supprimer la colonne" style="background:none;border:none;color:var(--muted);cursor:pointer;margin-left:8px">✕</button>`:"";
+      return `<div class="colrow">${i}<span>${esc(col.name)}</span><span class="ty">${esc(col.type)}</span>${drop}</div>`;
     }).join("")+
+    (WRITES?`<div class="sqlbar" style="margin:8px 0 2px">
+       <input id="acName" placeholder="nouvelle colonne" style="background:var(--panel-2);border:1px solid var(--line);color:var(--ink);border-radius:7px;padding:6px 9px;font-size:12.5px">
+       <select id="acType" style="background:var(--panel-2);border:1px solid var(--line);color:var(--ink);border-radius:7px;padding:6px 9px;font-size:12.5px"><option>text</option><option>int</option><option>float</option><option>bool</option></select>
+       <button class="chip" id="acAdd">+ colonne</button><span class="msg" id="acMsg" style="padding:0"></span></div>`:"")+
     `<div class="addform" style="margin-top:12px">
        <div class="f">colonne<select id="fCol">${t.columns.map(c=>`<option>${esc(c.name)}</option>`).join("")}</select></div>
        <div class="f">opérateur<select id="fOp">${OPS.map(o=>`<option>${o}</option>`).join("")}</select></div>
@@ -424,6 +455,18 @@ function renderTableView(){
   document.getElementById("pgNext").onclick=()=>{tbState.page++;loadData();};
   const ar=document.getElementById("addRow");if(ar)ar.onclick=()=>toggleInsertForm(t);
   const b=document.getElementById("prev");if(b)b.onclick=loadData;
+  const acAdd=document.getElementById("acAdd");
+  if(acAdd)acAdd.onclick=async()=>{
+    const name=document.getElementById("acName").value.trim();const coltype=document.getElementById("acType").value;
+    const msg=document.getElementById("acMsg");if(!name){msg.textContent="nom requis";return;}
+    try{await post("add_column",{alias:t.source,table:t.table,name,coltype});await reloadCatalog();showTable(t.source+"_"+t.table);}
+    catch(e){msg.textContent=e.message;}
+  };
+  document.querySelectorAll(".dropcol").forEach(btn=>btn.onclick=async()=>{
+    if(!confirm("Supprimer la colonne « "+btn.dataset.col+" » ?"))return;
+    try{await post("drop_column",{alias:t.source,table:t.table,name:btn.dataset.col});await reloadCatalog();showTable(t.source+"_"+t.table);}
+    catch(e){alert(e.message);}
+  });
   if(LIVE)loadData();
 }
 function renderFilterChips(){
@@ -438,20 +481,28 @@ function whereClause(){
     return `"${f.col}" ${f.op} ${val}`;
   }).join(" AND ");
 }
-function loadData(){
+async function loadData(){
   if(!LIVE)return;
   const t=CAT.tables.find(x=>x.view===tbState.view);const hasId=t.columns.some(c=>c.name==="id");
   const out=document.getElementById("prevout");out.innerHTML='<div class="msg">Chargement…</div>';
-  const sql=`SELECT * FROM ${tbState.view}${whereClause()} LIMIT ${tbState.size} OFFSET ${tbState.page*tbState.size}`;
-  runQuery(sql).then(j=>{
+  const where=whereClause();
+  const order=tbState.sort?` ORDER BY "${tbState.sort.col}" ${tbState.sort.dir}`:"";
+  const sql=`SELECT * FROM ${tbState.view}${where}${order} LIMIT ${tbState.size} OFFSET ${tbState.page*tbState.size}`;
+  const types={};t.columns.forEach(c=>types[c.name]=c.type);
+  let total=null;
+  try{const cj=await runQuery(`SELECT COUNT(*) AS n FROM ${tbState.view}${where}`);total=parseInt(cj.rows[0][0],10);}catch(e){}
+  try{
+    const j=await runQuery(sql);
+    logQuery(sql,j.ms,j.rows.length,true);
     const edit=(WRITES&&hasId)?{alias:t.source,table:t.table,idCol:"id",onDelete:async idv=>{
       if(!confirm("Supprimer la ligne id="+idv+" ?"))return;
       try{await post("delete_row",{alias:t.source,table:t.table,id_col:"id",id_val:idv});loadData();}catch(e){alert(e.message);}
     }}:null;
-    renderResult(out,j.columns,j.rows,edit);
+    const onSort=col=>{const d=(tbState.sort&&tbState.sort.col===col&&tbState.sort.dir==="ASC")?"DESC":"ASC";tbState.sort={col,dir:d};tbState.page=0;loadData();};
+    renderResult(out,j.columns,j.rows,edit,{types,sort:tbState.sort,onSort,total,ms:j.ms});
     const lbl=document.getElementById("pgLbl");if(lbl)lbl.textContent="page "+(tbState.page+1);
-    if(WRITES&&hasId){const h=document.createElement("div");h.className="msg";h.textContent="Écriture activée : double-clic = éditer, ✕ = supprimer la ligne.";out.appendChild(h);}
-  }).catch(e=>{out.innerHTML=`<div class="msg err">${esc(e.message)}</div>`;});
+    if(WRITES&&hasId){const h=document.createElement("div");h.className="msg";h.textContent="Écriture activée : clic en-tête = trier, double-clic cellule = éditer, ✕ = supprimer la ligne.";out.appendChild(h);}
+  }catch(e){logQuery(sql,null,0,false);out.innerHTML=`<div class="msg err">${esc(e.message)}</div>`;}
 }
 function toggleInsertForm(t){
   const el=document.getElementById("insForm");
@@ -465,6 +516,54 @@ function toggleInsertForm(t){
   };
 }
 
+function viewDatabase(c){
+  setTitle("Base de données", "santé des connexions, clés & relations, tables");
+  const ncol=CAT.tables.reduce((n,t)=>n+t.columns.length,0);
+  c.innerHTML=`<div class="tiles">
+      <div class="tile"><div class="v">${CAT.sources.length}</div><div class="l">Sources</div></div>
+      <div class="tile"><div class="v green">${CAT.tables.length}</div><div class="l">Tables &amp; vues</div></div>
+      <div class="tile"><div class="v">${ncol}</div><div class="l">Colonnes</div></div>
+      <div class="tile"><div class="v">${CAT.relations.length}</div><div class="l">Relations inférées</div></div>
+    </div>
+    <h2 class="sec">Santé des connexions</h2><div id="dbHealth" class="srcgrid"><div class="msg">${LIVE?"sonde…":"mode démo"}</div></div>
+    <h2 class="sec" style="margin-top:22px">Clés &amp; relations inférées</h2><div id="dbRel"></div>
+    <h2 class="sec" style="margin-top:22px">Tables &amp; vues</h2><div id="dbTbl" class="srcgrid"></div>`;
+  document.getElementById("dbRel").innerHTML=CAT.relations.length
+    ?CAT.relations.map(r=>`<div class="colrow">${ic("link","var(--green)","ic")}<span>${esc(r.from_view)}.<b>${esc(r.from_col)}</b> &rarr; ${esc(r.to_view)}.<b>${esc(r.to_col)}</b></span></div>`).join("")
+    :'<div class="msg">Aucune relation inférée.</div>';
+  document.getElementById("dbTbl").innerHTML=CAT.tables.map(t=>{const col=colorOf[t.source]||"#888";
+    return `<div class="srccard"><div class="h"><span class="dot" style="background:${col}22">${ic("table",col)}</span><span class="nm">${esc(t.table)}</span></div><div class="tbl"><span>${esc(t.view)}</span><span>${t.columns.length} col.</span></div></div>`;}).join("");
+  if(LIVE){
+    getJSON("health.json").then(h=>{
+      const el=document.getElementById("dbHealth");
+      if(!h.sources||!h.sources.length){el.innerHTML='<div class="msg">Aucune source connectée.</div>';return;}
+      el.innerHTML=h.sources.map(s=>{const col=colorOf[s.alias]||"#888";
+        return `<div class="srccard"><div class="h"><span class="dot" style="background:${col}22">${ic("source",col)}</span><span class="nm">${esc(s.alias)}</span><span style="margin-left:auto;font-size:12px;color:${s.ok?'var(--green)':'var(--red)'}">${s.ok?'● en ligne':'● erreur'}</span></div><div class="tbl"><span>${s.tables} table(s)</span><span>sonde ${h.probe_ms} ms</span></div></div>`;}).join("");
+    }).catch(e=>{document.getElementById("dbHealth").innerHTML='<div class="msg err">'+esc(e.message)+'</div>';});
+  }else{document.getElementById("dbHealth").innerHTML='<div class="msg">Mode démo — lance <code>serve_dashboard</code> pour sonder les connexions.</div>';}
+}
+
+function viewLogs(c){
+  setTitle("Observabilité", "journal des requêtes et métriques d'exécution");
+  const timed=QUERY_LOG.filter(e=>e.ms!=null);
+  const avg=timed.length?timed.reduce((a,e)=>a+e.ms,0)/timed.length:0;
+  const slow=timed.length?Math.max(...timed.map(e=>e.ms)):0;
+  c.innerHTML=`<div class="tiles">
+      <div class="tile"><div class="v">${QUERY_LOG.length}</div><div class="l">Requêtes journalisées</div></div>
+      <div class="tile"><div class="v green">${avg.toFixed(1)} ms</div><div class="l">Temps moyen</div></div>
+      <div class="tile"><div class="v">${slow.toFixed(1)} ms</div><div class="l">Plus lente</div></div>
+      <div class="tile"><div class="v" style="color:var(--red)">${QUERY_LOG.filter(e=>!e.ok).length}</div><div class="l">Échecs</div></div>
+    </div>
+    <div class="sqlbar"><button class="chip" id="logRefresh">Rafraîchir</button><button class="chip" id="logClear">Vider le journal</button></div>
+    <h2 class="sec" style="margin-top:14px">Journal des requêtes</h2><div id="logOut"></div>`;
+  const out=document.getElementById("logOut");
+  if(!QUERY_LOG.length)out.innerHTML='<div class="msg">Aucune requête pour l\'instant — exécute une requête dans Tables ou l\'éditeur SQL.</div>';
+  else out.innerHTML=`<div class="result"><table class="grid"><thead><tr><th>heure</th><th>ms</th><th>lignes</th><th>état</th><th>SQL</th></tr></thead><tbody>`+
+    QUERY_LOG.map(e=>`<tr><td>${new Date(e.t).toLocaleTimeString()}</td><td>${e.ms==null?'—':e.ms}</td><td>${e.rows}</td><td style="color:${e.ok?'var(--green)':'var(--red)'}">${e.ok?'ok':'erreur'}</td><td>${esc(e.sql)}</td></tr>`).join("")+`</tbody></table></div>`;
+  document.getElementById("logRefresh").onclick=()=>renderView();
+  document.getElementById("logClear").onclick=()=>{QUERY_LOG=[];LS.set("log",[]);renderView();};
+}
+
 function viewSql(c){
   setTitle("Éditeur SQL", LIVE?"":"démo — connecte le moteur pour exécuter");
   const first=CAT.tables[0]?CAT.tables[0].view:"ma_table";
@@ -473,26 +572,43 @@ function viewSql(c){
   c.innerHTML=`<div class="sqlwrap">
     <textarea id="sql" spellcheck="false">SELECT * FROM ${esc(first)} LIMIT 20</textarea>
     <div class="sqlbar"><button class="run" id="runbtn" ${LIVE?"":"disabled"}>Exécuter ▸</button>
+      <span class="rowcount">⌘/Ctrl + Entrée</span>
       <button class="chip" id="saveView" ${LIVE?"":"disabled"}>＋ Sauver comme vue</button>
-      ${examples.map(q=>`<span class="chip" data-q="${esc(q)}">${esc(q.length>42?q.slice(0,42)+"…":q)}</span>`).join("")}
+      <button class="chip" id="saveSnip">★ Enregistrer le snippet</button>
       <span style="margin-left:auto"></span>
       <button class="chip" id="sPrev">◂ préc.</button><span class="rowcount" id="sLbl">page 1</span><button class="chip" id="sNext">suiv. ▸</button></div>
+    <div class="sqlbar" id="snipBar"></div>
+    <div class="sqlbar"><span class="rowcount">modèles :</span>${examples.map(q=>`<span class="chip" data-q="${esc(q)}">${esc(q.length>42?q.slice(0,42)+"…":q)}</span>`).join("")}</div>
     <div id="sqlout" style="flex:1;overflow:auto"><div class="msg">Les résultats s'affichent ici.</div></div>
   </div>`;
   let page=0; const size=50;
-  const raw=()=>document.getElementById("sql").value.trim().replace(/;+\s*$/,"");
+  const ta=document.getElementById("sql");
+  const raw=()=>ta.value.trim().replace(/;+\s*$/,"");
   const run=async()=>{
     const out=document.getElementById("sqlout");out.innerHTML='<div class="msg">Exécution…</div>';
     const sql=`SELECT * FROM (${raw()}) AS _q LIMIT ${size} OFFSET ${page*size}`;
     try{const j=await runQuery(sql);
-      if(j.columns.length){renderResult(out,j.columns,j.rows,null);document.getElementById("sLbl").textContent="page "+(page+1);}
-      else out.innerHTML='<div class="msg">(ok)</div>';}
-    catch(e){out.innerHTML=`<div class="msg err">${esc(e.message)}</div>`;}
+      logQuery(raw(),j.ms,j.rows.length,true);
+      if(j.columns.length){renderResult(out,j.columns,j.rows,null,{ms:j.ms});document.getElementById("sLbl").textContent="page "+(page+1);}
+      else out.innerHTML=`<div class="msg">(ok · ${j.ms} ms)</div>`;}
+    catch(e){logQuery(raw(),null,0,false);out.innerHTML=`<div class="msg err">${esc(e.message)}</div>`;}
   };
-  c.querySelectorAll("[data-q]").forEach(ch=>ch.onclick=()=>{document.getElementById("sql").value=ch.dataset.q;page=0;});
+  const renderSnips=()=>{
+    const bar=document.getElementById("snipBar");const snips=LS.get("snippets",[]);
+    bar.innerHTML=`<span class="rowcount">snippets :</span>`+(snips.length?snips.map((s,i)=>`<span class="chip snip" data-i="${i}" title="charger">${esc(s.name)} <b data-del="${i}" style="color:var(--muted)">✕</b></span>`).join(""):'<span class="msg" style="padding:0">aucun</span>');
+    bar.querySelectorAll(".snip").forEach(ch=>ch.onclick=e=>{
+      if(e.target.dataset.del!=null){const arr=LS.get("snippets",[]);arr.splice(+e.target.dataset.del,1);LS.set("snippets",arr);renderSnips();return;}
+      ta.value=LS.get("snippets",[])[+ch.dataset.i].sql;page=0;
+    });
+  };
+  renderSnips();
+  c.querySelectorAll("[data-q]").forEach(ch=>ch.onclick=()=>{ta.value=ch.dataset.q;page=0;});
+  ta.onkeydown=e=>{if((e.metaKey||e.ctrlKey)&&e.key==="Enter"){e.preventDefault();page=0;run();}};
   const rb=document.getElementById("runbtn");if(rb)rb.onclick=()=>{page=0;run();};
   document.getElementById("sPrev").onclick=()=>{if(page>0){page--;run();}};
   document.getElementById("sNext").onclick=()=>{page++;run();};
+  document.getElementById("saveSnip").onclick=()=>{const name=prompt("Nom du snippet :");if(!name)return;
+    const arr=LS.get("snippets",[]);arr.unshift({name,sql:raw()});LS.set("snippets",arr.slice(0,30));renderSnips();};
   const sv=document.getElementById("saveView");
   if(sv)sv.onclick=async()=>{const name=prompt("Nom de la vue :");if(!name)return;
     try{await post("create_view",{name,sql:raw()});await reloadCatalog();alert("Vue « "+name+" » créée — visible dans Tables.");}
@@ -515,7 +631,8 @@ function viewChart(c){
   </div>`;
   let data=null;
   async function load(){
-    try{const j=await runQuery(document.getElementById("csql").value.trim().replace(/;+\s*$/,""));
+    try{const q=document.getElementById("csql").value.trim().replace(/;+\s*$/,"");const j=await runQuery(q);
+      logQuery(q,j.ms,j.rows.length,true);
       data=j;const opts=j.columns.map(c=>`<option>${esc(c)}</option>`).join("");
       document.getElementById("cX").innerHTML=opts;document.getElementById("cY").innerHTML=opts;
       if(j.columns.length>1)document.getElementById("cY").selectedIndex=1;

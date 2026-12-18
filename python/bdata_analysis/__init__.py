@@ -198,6 +198,9 @@ def serve_dashboard(engine, html_path: str, port: int = 8000,
             elif path == "/projects.json":
                 body = json.dumps({"projects": _list_projects(projects_dir)}).encode("utf-8")
                 self._send(200, body, "application/json")
+            elif path == "/health.json":
+                body = json.dumps(_health(engine)).encode("utf-8")
+                self._send(200, body, "application/json")
             else:
                 self._send(404, b"not found", "text/plain")
 
@@ -213,8 +216,11 @@ def serve_dashboard(engine, html_path: str, port: int = 8000,
             try:
                 payload = self._json_body()
                 if route == "/query":
+                    import time as _t
+                    t0 = _t.perf_counter()
                     cols, rows = engine.sql(payload.get("sql", ""))
-                    result = {"columns": list(cols), "rows": rows}
+                    ms = round((_t.perf_counter() - t0) * 1000, 2)
+                    result = {"columns": list(cols), "rows": rows, "ms": ms}
                 elif route == "/set_read_only":
                     engine.set_read_only(bool(payload.get("read_only", True)))
                     result = {"ok": True}
@@ -243,6 +249,14 @@ def serve_dashboard(engine, html_path: str, port: int = 8000,
                     result = {"ok": True, "projects": _list_projects(projects_dir)}
                 elif route == "/load_project":
                     result = _load_project(engine, projects_dir, payload["name"])
+                elif route == "/add_column":
+                    _alter_add_column(engine, payload)
+                    result = {"ok": True}
+                elif route == "/drop_column":
+                    _alter_drop_column(engine, payload)
+                    result = {"ok": True}
+                elif route == "/health":
+                    result = _health(engine)
                 else:
                     self._send(404, b"not found", "text/plain")
                     return
@@ -377,6 +391,42 @@ def _delete_row(engine, p):
     engine.set_read_only(False)
     sql = f'DELETE FROM "{p["table"]}" WHERE "{p["id_col"]}" = {_sql_literal(p["id_val"])}'
     engine.execute(p["alias"], sql)
+
+
+_COL_TYPES = {"text": "TEXT", "int": "INTEGER", "integer": "INTEGER",
+              "float": "REAL", "real": "REAL", "bool": "BOOLEAN"}
+
+
+def _alter_add_column(engine, p):
+    """ADD a column to a source table, then refresh its view schema."""
+    engine.set_read_only(False)
+    coltype = _COL_TYPES.get(str(p.get("coltype", "text")).lower(), "TEXT")
+    sql = f'ALTER TABLE "{p["table"]}" ADD COLUMN "{p["name"]}" {coltype}'
+    engine.execute(p["alias"], sql)
+    engine.load(p["alias"], p["table"])   # re-register so the new column shows
+
+
+def _alter_drop_column(engine, p):
+    """DROP a column from a source table, then refresh its view schema."""
+    engine.set_read_only(False)
+    sql = f'ALTER TABLE "{p["table"]}" DROP COLUMN "{p["name"]}"'
+    engine.execute(p["alias"], sql)
+    engine.load(p["alias"], p["table"])
+
+
+def _health(engine):
+    """Connectivity probe: reads every source's table list (which hits the
+    connector) and reports per-source table counts plus total probe time."""
+    import time
+    t0 = time.perf_counter()
+    try:
+        srcs = list(engine.sources())
+        ms = round((time.perf_counter() - t0) * 1000, 2)
+        return {"ok": True, "probe_ms": ms,
+                "sources": [{"alias": a, "tables": len(t), "ok": True} for a, t in srcs]}
+    except Exception as exc:
+        return {"ok": False, "error": str(exc),
+                "probe_ms": round((time.perf_counter() - t0) * 1000, 2), "sources": []}
 
 
 def search(engine, term: str, limit: int = 50):

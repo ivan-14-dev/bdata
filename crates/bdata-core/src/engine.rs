@@ -109,8 +109,13 @@ impl FederationEngine {
         let schema = conn.schema(table)?;
         let view = format!("{alias}_{table}");
         let provider = Arc::new(ConnectorTable::new(conn, table.to_string(), schema));
+        // Idempotent: a re-load (e.g. after ALTER TABLE) refreshes the schema.
+        let _ = self.ctx.deregister_table(view.as_str());
         self.ctx.register_table(view.clone(), provider)?;
-        self.loaded.entry(alias.to_string()).or_default().push(view.clone());
+        let views = self.loaded.entry(alias.to_string()).or_default();
+        if !views.contains(&view) {
+            views.push(view.clone());
+        }
         Ok(view)
     }
 
