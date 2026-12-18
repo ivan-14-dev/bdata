@@ -158,6 +158,40 @@ from bdata_analysis import from_config
 eng = from_config("bdata.json")
 ```
 
+## Projets (librairie)
+
+Un **projet** BDATA regroupe plusieurs bases de données, éventuellement de
+types différents, qu'on connecte et interroge comme un tout. C'est la façon la
+plus simple de se brancher à n'importe quelle base directement dans le code :
+
+```python
+from bdata_analysis import Project
+
+p = (Project("boutique")
+       .sqlite("local", "shop.db", tables=["clients", "ventes"])
+       .postgres("cloud", "host=db dbname=prod user=app", tables=["commandes"])
+       .csv("imports", "stock.csv"))        # fichiers : table détectée seule
+
+eng = p.connect()                            # toutes les bases chargées
+
+p.sql("SELECT * FROM local_clients")         # interroger
+p.to_polars("SELECT * FROM cloud_commandes") # -> DataFrame typé
+p.search("Douala")                           # recherche croisée toutes sources
+p.export("SELECT * FROM imports_stock", "stock.parquet")
+```
+
+Chaque base a un *alias* ; ses tables deviennent des vues `alias_table`. Les
+bases (`sqlite`, `postgres`, `redis`, `mongo`, `elastic`) prennent la liste des
+tables/collections à charger ; les fichiers (`csv`, `parquet`, `json`, `excel`)
+n'en ont pas besoin.
+
+La structure d'un projet (ses bases) se sauvegarde et se recharge :
+
+```python
+p.save("boutique.bdata.json")
+p2 = Project.open("boutique.bdata.json").connect()
+```
+
 ## Exporter
 
 ```python

@@ -79,6 +79,8 @@ def from_config(path: str):
         "excel": lambda s: eng.add_excel(s["alias"], s["path"]),
         "postgres": lambda s: eng.add_postgres(s["alias"], s["conninfo"]),
         "redis": lambda s: eng.add_redis(s["alias"], s["url"]),
+        "mongo": lambda s: eng.add_mongo(s["alias"], s["uri"], s["db"]),
+        "elastic": lambda s: eng.add_elastic(s["alias"], s["base_url"]),
     }
     for s in cfg.get("sources", []):
         adders[s["type"]](s)
@@ -384,3 +386,150 @@ def catalog(engine) -> dict:
         "tables": table_list,
         "relations": _infer_relations(table_list),
     }
+
+
+# ---------------------------------------------------------------------------
+# BDATA library: Project — connect to any mix of databases in code
+# ---------------------------------------------------------------------------
+
+# Required extra fields per source type (besides alias). File types expose a
+# single auto-loaded table; database types need explicit table/collection names.
+_SPEC = {
+    "sqlite":   ("path",),
+    "postgres": ("conninfo",),
+    "redis":    ("url",),
+    "mongo":    ("uri", "db"),
+    "elastic":  ("base_url",),
+    "csv":      ("path",),
+    "parquet":  ("path",),
+    "json":     ("path",),
+    "excel":    ("path",),
+}
+_FILE_TYPES = {"csv", "parquet", "json", "excel"}
+
+
+class Project:
+    """A BDATA project: a named set of databases and files you connect to
+    together and query as one federated engine.
+
+    A project can hold several databases of different kinds at once; a
+    single call connects them all and lets you query, cross and search
+    across them from code — no server required.
+
+        from bdata_analysis import Project
+
+        p = Project("boutique")
+        p.sqlite("local", "shop.db", tables=["clients", "ventes"])
+        p.postgres("cloud", "host=db dbname=prod user=app", tables=["commandes"])
+        p.csv("imports", "stock.csv")                 # fichier: table auto
+        eng = p.connect()                             # tout est chargé
+
+        df = p.to_polars("SELECT * FROM local_clients")
+        hits = p.search("Douala")                     # recherche cross-sources
+        p.save("boutique.bdata.json")                 # persiste la structure
+
+    Reload later with ``Project.open("boutique.bdata.json").connect()``.
+    """
+
+    def __init__(self, name: str = "projet"):
+        self.name = name
+        self.sources = []   # list of {alias, type, <fields>, tables:[...]}
+        self.engine = None
+
+    # -- generic add ---------------------------------------------------------
+    def add(self, alias: str, type: str, tables=None, **fields):
+        """Add one database/file to the project. `type` is one of
+        sqlite/postgres/redis/mongo/elastic/csv/parquet/json/excel.
+        File types ignore `tables` (single auto-loaded table)."""
+        if type not in _SPEC:
+            raise ValueError(f"unknown source type: {type}")
+        missing = [f for f in _SPEC[type] if f not in fields]
+        if missing:
+            raise ValueError(f"{type} source needs: {', '.join(missing)}")
+        if type not in _FILE_TYPES and not tables:
+            raise ValueError(
+                f"{type} source '{alias}' needs tables=[...] "
+                "(the tables/collections to load)")
+        self.sources.append({
+            "alias": alias, "type": type,
+            "tables": list(tables or []), **fields,
+        })
+        return self
+
+    # -- typed shortcuts -----------------------------------------------------
+    def sqlite(self, alias, path, tables):            return self.add(alias, "sqlite", tables, path=path)
+    def postgres(self, alias, conninfo, tables):      return self.add(alias, "postgres", tables, conninfo=conninfo)
+    def redis(self, alias, url, tables):              return self.add(alias, "redis", tables, url=url)
+    def mongo(self, alias, uri, db, tables):          return self.add(alias, "mongo", tables, uri=uri, db=db)
+    def elastic(self, alias, base_url, tables):       return self.add(alias, "elastic", tables, base_url=base_url)
+    def csv(self, alias, path):                       return self.add(alias, "csv", path=path)
+    def parquet(self, alias, path):                   return self.add(alias, "parquet", path=path)
+    def json(self, alias, path):                      return self.add(alias, "json", path=path)
+    def excel(self, alias, path):                     return self.add(alias, "excel", path=path)
+
+    # -- connect -------------------------------------------------------------
+    def connect(self):
+        """Build the engine, attach every source and load its tables.
+        Returns the live `bdata.Engine` (also stored on `self.engine`)."""
+        import bdata
+        eng = bdata.Engine()
+        for s in self.sources:
+            t = s["type"]
+            if t == "sqlite":    eng.add_sqlite(s["alias"], s["path"])
+            elif t == "postgres": eng.add_postgres(s["alias"], s["conninfo"])
+            elif t == "redis":    eng.add_redis(s["alias"], s["url"])
+            elif t == "mongo":    eng.add_mongo(s["alias"], s["uri"], s["db"])
+            elif t == "elastic":  eng.add_elastic(s["alias"], s["base_url"])
+            elif t == "csv":      s["tables"] = [eng.add_csv(s["alias"], s["path"])]
+            elif t == "parquet":  s["tables"] = [eng.add_parquet(s["alias"], s["path"])]
+            elif t == "json":     s["tables"] = [eng.add_json(s["alias"], s["path"])]
+            elif t == "excel":    s["tables"] = [eng.add_excel(s["alias"], s["path"])]
+            for table in s["tables"]:
+                eng.load(s["alias"], table)
+        self.engine = eng
+        return eng
+
+    def _eng(self):
+        if self.engine is None:
+            raise RuntimeError("call connect() first")
+        return self.engine
+
+    # -- query helpers (delegate to the module-level functions) --------------
+    def sql(self, query):          return self._eng().sql(query)
+    def to_polars(self, query):    return to_polars(self._eng(), query)
+    def to_pandas(self, query):    return to_pandas(self._eng(), query)
+    def export(self, query, path): return export(self._eng(), query, path)
+    def catalog(self):             return catalog(self._eng())
+    def search(self, term, limit=50): return search(self._eng(), term, limit)
+
+    def serve(self, html_path, port=8000):
+        """Serve the interactive dashboard wired to this project."""
+        return serve_dashboard(self._eng(), html_path, port)
+
+    # -- persistence ---------------------------------------------------------
+    def to_dict(self):
+        return {"name": self.name, "sources": self.sources}
+
+    def save(self, path: str):
+        """Persist the project structure (its databases) to a JSON file."""
+        import json
+        with open(path, "w") as f:
+            json.dump(self.to_dict(), f, ensure_ascii=False, indent=2)
+        return path
+
+    @classmethod
+    def open(cls, path: str):
+        """Load a project structure saved with `save()` (does not connect)."""
+        import json
+        cfg = json.load(open(path))
+        p = cls(cfg.get("name", "projet"))
+        for s in cfg.get("sources", []):
+            s = dict(s)
+            p.add(s.pop("alias"), s.pop("type"), tables=s.pop("tables", None), **s)
+        return p
+
+
+def connect(name: str = "projet", **engine_free):
+    """Start a new BDATA project. Chain `.sqlite(...)`, `.postgres(...)`,
+    etc., then `.connect()`. Shorthand for `Project(name)`."""
+    return Project(name)

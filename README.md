@@ -91,6 +91,20 @@ df = to_polars(eng,
     "GROUP BY c.nom")          # a typed Polars DataFrame
 ```
 
+Or group several databases into a **project** and query them as one:
+
+```python
+from bdata_analysis import Project
+
+p = (Project("shop")
+       .sqlite("local", "shop.db", tables=["clients"])
+       .postgres("cloud", "host=db dbname=prod user=app", tables=["orders"])
+       .csv("imports", "stock.csv"))
+eng = p.connect()                       # every database connected & loaded
+p.search("Douala")                      # advanced search across all sources
+p.save("shop.bdata.json")               # persist the project structure
+```
+
 ## Connectors
 
 | Method | Source |
