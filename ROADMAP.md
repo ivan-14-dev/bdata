@@ -26,9 +26,10 @@ roughly by priority.
 
 ## High priority
 
-- **Unified Data Catalog** — a central, browsable catalog of sources, tables,
-  columns, types and inferred relations across all connectors. (The dashboard
-  and `catalog()` are the seed of this.)
+- **Unified Data Catalog** — in progress: `catalog()` gives sources, tables,
+  columns, types, inferred relations and optional row counts, and the API can
+  persist a snapshot (`/api/catalog/snapshot`). Still to come: column-level
+  statistics, data lineage and historical snapshots.
 - **Advanced security** — the API has API-key roles already; still to come:
   per-user accounts, fine-grained RBAC, secret management, audit logs and
   per-project isolation.

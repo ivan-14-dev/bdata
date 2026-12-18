@@ -18,6 +18,9 @@ follow [Semantic Versioning](https://semver.org/) once it reaches 1.0.
 - REST API server (`bdata_analysis.server`): API-key authentication with roles
   (read/write/admin), concurrent requests over a single-owner engine executor,
   and a persisted server-side query log exposed at `/api/metrics`.
+- Catalog enrichment: `catalog(engine, with_counts=True)` adds per-table row
+  counts; the API serves `/api/catalog?counts=1` and persists a browsable
+  snapshot via `GET`/`POST /api/catalog/snapshot`.
 - Guarded writes (`UPDATE`/`DELETE`/`INSERT`/`ALTER`) behind a read-only switch.
 - Saved views; cross-source advanced search (casts every column to text).
 - `Project` library — group several databases (auto-discovering their tables),

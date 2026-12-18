@@ -77,6 +77,18 @@ def test_query_and_metrics(api):
     assert st == 200 and m["count"] >= 1
 
 
+def test_catalog_counts_and_snapshot(api):
+    st, j = _call(api, "GET", "/api/catalog?counts=1", None, "R")
+    assert st == 200
+    assert next(t for t in j["tables"] if t["view"] == "rh_clients")["rows"] == 2
+    # saving a snapshot is a write; reading it back is a read
+    assert _call(api, "POST", "/api/catalog/snapshot", {}, "R")[0] == 403
+    assert _call(api, "POST", "/api/catalog/snapshot", {}, "A")[0] == 200
+    st, snap = _call(api, "GET", "/api/catalog/snapshot", None, "R")
+    assert st == 200 and "snapshot_ts" in snap
+    assert next(t for t in snap["tables"] if t["view"] == "rh_clients")["rows"] == 2
+
+
 def test_admin_can_manage_sources(api, tmp_path):
     db2 = tmp_path / "s2.db"
     c = sqlite3.connect(str(db2))

@@ -99,6 +99,9 @@ class MetaStore:
                 "CREATE TABLE IF NOT EXISTS query_log("
                 "ts REAL, sql TEXT, ms REAL, rows INTEGER, ok INTEGER, role TEXT)"
             )
+            c.execute(
+                "CREATE TABLE IF NOT EXISTS catalog_snapshot(ts REAL, json TEXT)"
+            )
 
     def log(self, sql, ms, rows, ok, role):
         with self._lock, sqlite3.connect(self._path) as c:
@@ -126,6 +129,21 @@ class MetaStore:
             ],
         }
 
+    def save_catalog(self, cat):
+        with self._lock, sqlite3.connect(self._path) as c:
+            c.execute("DELETE FROM catalog_snapshot")
+            c.execute("INSERT INTO catalog_snapshot VALUES(?,?)",
+                      (time.time(), json.dumps(cat)))
+
+    def load_catalog(self):
+        with self._lock, sqlite3.connect(self._path) as c:
+            row = c.execute(
+                "SELECT ts, json FROM catalog_snapshot ORDER BY ts DESC LIMIT 1"
+            ).fetchone()
+        if not row:
+            return {"snapshot": None}
+        return {"snapshot_ts": row[0], **json.loads(row[1])}
+
 
 def _load_keys(keys):
     """Resolve the {key: role} map from arg or env; else make an admin key."""
@@ -151,6 +169,8 @@ def _load_keys(keys):
 ROUTES = {
     ("GET", "/api/health"): ("read", "health"),
     ("GET", "/api/catalog"): ("read", "catalog"),
+    ("GET", "/api/catalog/snapshot"): ("read", "catalog_snapshot_get"),
+    ("POST", "/api/catalog/snapshot"): ("write", "catalog_snapshot_save"),
     ("GET", "/api/metrics"): ("read", "metrics"),
     ("GET", "/api/projects"): ("read", "projects_list"),
     ("POST", "/api/query"): ("read", "query"),
@@ -228,7 +248,17 @@ def serve_api(port=8900, host="127.0.0.1", keys=None, setup=None,
             return executor.run(lambda e: _health(e))
 
         def h_catalog(self, p, role):
-            return executor.run(lambda e: catalog(e))
+            from urllib.parse import parse_qs
+            counts = parse_qs(urlparse(self.path).query).get("counts", ["0"])[0] in ("1", "true")
+            return executor.run(lambda e: catalog(e, with_counts=counts))
+
+        def h_catalog_snapshot_save(self, p, role):
+            cat = executor.run(lambda e: catalog(e, with_counts=True))
+            meta.save_catalog(cat)
+            return {"ok": True, "tables": len(cat["tables"])}
+
+        def h_catalog_snapshot_get(self, p, role):
+            return meta.load_catalog()
 
         def h_metrics(self, p, role):
             return meta.metrics()

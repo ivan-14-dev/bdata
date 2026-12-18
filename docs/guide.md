@@ -274,8 +274,9 @@ La clé passe dans l'en-tête `X-API-Key`. Les clés viennent de l'argument
 est générée et affichée au démarrage. Lancement en ligne de commande :
 `python -m bdata_analysis.server --config engine.json`.
 
-Points d'entrée : `GET /api/health · /api/catalog · /api/metrics ·
-/api/projects` ; `POST /api/query · /api/search · /api/sources/add ·
+Points d'entrée : `GET /api/health · /api/catalog[?counts=1] ·
+/api/catalog/snapshot · /api/metrics · /api/projects` ; `POST /api/query ·
+/api/search · /api/catalog/snapshot · /api/sources/add ·
 /api/sources/remove · /api/views/create · /api/rows/{insert,update,delete} ·
 /api/columns/{add,drop} · /api/projects/{save,load}`. Les rôles : `read` lit,
 `write` écrit (lignes, colonnes, vues, sources, projets), `admin` gère tout

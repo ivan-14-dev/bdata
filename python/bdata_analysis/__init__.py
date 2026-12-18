@@ -489,11 +489,13 @@ def _infer_relations(tables):
     return relations
 
 
-def catalog(engine) -> dict:
+def catalog(engine, with_counts: bool = False) -> dict:
     """Build a catalog of loaded sources/tables/columns + inferred
     relations, ready for the visual explorer (JSON-serialisable).
 
-    Call it after `load(...)`-ing the tables you want to explore.
+    Call it after `load(...)`-ing the tables you want to explore. With
+    `with_counts=True`, each table also gets a ``rows`` count (one
+    `COUNT(*)` per table — skipped silently where it fails).
     """
     source_of = {}
     aliases = []
@@ -520,6 +522,13 @@ def catalog(engine) -> dict:
         })["columns"].append({"name": r[idx["column_name"]], "type": r[idx["data_type"]]})
 
     table_list = list(tables.values())
+    if with_counts:
+        for t in table_list:
+            try:
+                _c, _r = engine.sql(f'SELECT COUNT(*) FROM {t["view"]}')
+                t["rows"] = int(_r[0][0]) if _r else None
+            except Exception:
+                t["rows"] = None
     return {
         "sources": [{"alias": a} for a in sorted(aliases)],
         "tables": table_list,

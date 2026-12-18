@@ -96,6 +96,12 @@ def test_project_save_open_roundtrip(tmp_path):
     assert p2.sql("SELECT COUNT(*) FROM local_clients")[1] == [["1"]]
 
 
+def test_catalog_with_counts(shop):
+    cat = A.catalog(shop, with_counts=True)
+    t = next(t for t in cat["tables"] if t["view"] == "shop_clients")
+    assert t["rows"] == 3
+
+
 def test_health_probe(shop):
     h = A._health(shop)
     assert h["ok"] is True
