@@ -102,6 +102,10 @@ class MetaStore:
             c.execute(
                 "CREATE TABLE IF NOT EXISTS catalog_snapshot(ts REAL, json TEXT)"
             )
+            c.execute(
+                "CREATE TABLE IF NOT EXISTS audit_log("
+                "ts REAL, role TEXT, action TEXT, detail TEXT)"
+            )
 
     def log(self, sql, ms, rows, ok, role):
         with self._lock, sqlite3.connect(self._path) as c:
@@ -134,6 +138,20 @@ class MetaStore:
             c.execute("DELETE FROM catalog_snapshot")
             c.execute("INSERT INTO catalog_snapshot VALUES(?,?)",
                       (time.time(), json.dumps(cat)))
+
+    def audit(self, role, action, detail):
+        with self._lock, sqlite3.connect(self._path) as c:
+            c.execute("INSERT INTO audit_log VALUES(?,?,?,?)",
+                      (time.time(), role, action, json.dumps(detail)))
+
+    def audits(self, limit=100):
+        with self._lock, sqlite3.connect(self._path) as c:
+            rows = c.execute(
+                "SELECT ts, role, action, detail FROM audit_log "
+                "ORDER BY ts DESC LIMIT ?", (int(limit),)).fetchall()
+        return {"entries": [
+            {"ts": r[0], "role": r[1], "action": r[2],
+             "detail": json.loads(r[3]) if r[3] else {}} for r in rows]}
 
     def load_catalog(self):
         with self._lock, sqlite3.connect(self._path) as c:
@@ -172,6 +190,7 @@ ROUTES = {
     ("GET", "/api/catalog/snapshot"): ("read", "catalog_snapshot_get"),
     ("POST", "/api/catalog/snapshot"): ("write", "catalog_snapshot_save"),
     ("GET", "/api/metrics"): ("read", "metrics"),
+    ("GET", "/api/audit"): ("admin", "audit"),
     ("GET", "/api/projects"): ("read", "projects_list"),
     ("POST", "/api/query"): ("read", "query"),
     ("POST", "/api/search"): ("read", "search"),
@@ -233,6 +252,13 @@ def serve_api(port=8900, host="127.0.0.1", keys=None, setup=None,
             try:
                 payload = self._body() if method == "POST" else {}
                 result = getattr(self, "h_" + name)(payload, role)
+                # audit successful mutating actions (secrets redacted)
+                if method == "POST" and ROLES[min_role] >= ROLES["write"]:
+                    safe = {k: payload[k] for k in ("alias", "table", "name", "type",
+                            "coltype") if k in payload}
+                    if "sql" in payload:
+                        safe["sql_len"] = len(str(payload["sql"]))
+                    meta.audit(role, name, safe)
                 self._send(200, result)
             except Exception as exc:
                 self._send(400, {"error": str(exc)})
@@ -262,6 +288,9 @@ def serve_api(port=8900, host="127.0.0.1", keys=None, setup=None,
 
         def h_metrics(self, p, role):
             return meta.metrics()
+
+        def h_audit(self, p, role):
+            return meta.audits()
 
         def h_query(self, p, role):
             sql = p.get("sql", "")

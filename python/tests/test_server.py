@@ -89,6 +89,22 @@ def test_catalog_counts_and_snapshot(api):
     assert next(t for t in snap["tables"] if t["view"] == "rh_clients")["rows"] == 2
 
 
+def test_audit_log_admin_only_and_redacted(api, tmp_path):
+    db2 = tmp_path / "s2.db"
+    c = sqlite3.connect(str(db2))
+    c.execute("CREATE TABLE t(id INTEGER)")
+    c.commit(); c.close()
+    _call(api, "POST", "/api/sources/add",
+          {"type": "sqlite", "alias": "s2", "path": str(db2)}, "A")
+    # a read key cannot see the audit log
+    assert _call(api, "GET", "/api/audit", None, "R")[0] == 403
+    st, j = _call(api, "GET", "/api/audit", None, "A")
+    assert st == 200
+    entry = next(e for e in j["entries"] if e["action"] == "sources_add")
+    assert entry["detail"].get("alias") == "s2"
+    assert "path" not in entry["detail"]      # secret-ish fields are not logged
+
+
 def test_admin_can_manage_sources(api, tmp_path):
     db2 = tmp_path / "s2.db"
     c = sqlite3.connect(str(db2))

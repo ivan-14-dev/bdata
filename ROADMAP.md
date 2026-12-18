@@ -30,8 +30,8 @@ roughly by priority.
   columns, types, inferred relations and optional row counts, and the API can
   persist a snapshot (`/api/catalog/snapshot`). Still to come: column-level
   statistics, data lineage and historical snapshots.
-- **Advanced security** — the API has API-key roles already; still to come:
-  per-user accounts, fine-grained RBAC, secret management, audit logs and
+- **Advanced security** — the API has API-key roles and an audit log already;
+  still to come: per-user accounts, fine-grained RBAC, secret management and
   per-project isolation.
 - **Query observability** — latency, memory, error rates and per-source
   statistics, beyond the current query log.
