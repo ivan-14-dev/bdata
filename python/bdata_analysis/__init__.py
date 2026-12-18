@@ -198,6 +198,17 @@ def serve_dashboard(engine, html_path: str, port: int = 8000):
                 elif route == "/update":
                     _update_cell(engine, payload)
                     result = {"ok": True}
+                elif route == "/create_view":
+                    engine.create_view(payload["name"], payload["sql"])
+                    result = {"ok": True}
+                elif route == "/insert_row":
+                    _insert_row(engine, payload)
+                    result = {"ok": True}
+                elif route == "/delete_row":
+                    _delete_row(engine, payload)
+                    result = {"ok": True}
+                elif route == "/search":
+                    result = _search(engine, payload.get("term", ""), payload.get("limit", 50))
                 else:
                     self._send(404, b"not found", "text/plain")
                     return
@@ -258,6 +269,57 @@ def _update_cell(engine, p):
         f'WHERE "{p["id_col"]}" = {_sql_literal(p["id_val"])}'
     )
     engine.execute(p["alias"], sql)
+
+
+def _insert_row(engine, p):
+    """INSERT one row into a source table (enables writes)."""
+    engine.set_read_only(False)
+    cols = p["cols"]
+    vals = [_sql_literal(v) for v in p["vals"]]
+    collist = ", ".join(f'"{c}"' for c in cols)
+    sql = f'INSERT INTO "{p["table"]}" ({collist}) VALUES ({", ".join(vals)})'
+    engine.execute(p["alias"], sql)
+
+
+def _delete_row(engine, p):
+    """DELETE one row from a source table by key (enables writes)."""
+    engine.set_read_only(False)
+    sql = f'DELETE FROM "{p["table"]}" WHERE "{p["id_col"]}" = {_sql_literal(p["id_val"])}'
+    engine.execute(p["alias"], sql)
+
+
+def search(engine, term: str, limit: int = 50):
+    """Advanced cross-source search: find `term` in every loaded table of
+    every source, whatever the column types or database kinds.
+
+    Each column is cast to text, so an integer id, a date or a JSON field
+    all match the same text query. Returns matches grouped by table.
+    """
+    if not term:
+        return {"term": term, "matches": []}
+    cat = catalog(engine)
+    like = "'%" + str(term).replace("'", "''") + "%'"
+    matches = []
+    for t in cat["tables"]:
+        cols = [c["name"] for c in t["columns"]]
+        if not cols:
+            continue
+        pred = " OR ".join(f'CAST("{c}" AS VARCHAR) LIKE {like}' for c in cols)
+        sql = f'SELECT * FROM {t["view"]} WHERE {pred} LIMIT {int(limit)}'
+        try:
+            columns, rows = engine.sql(sql)
+            if rows:
+                matches.append({
+                    "view": t["view"], "source": t["source"],
+                    "columns": list(columns), "rows": rows,
+                })
+        except Exception:
+            continue  # a source that can't be text-searched is skipped
+    return {"term": term, "matches": matches}
+
+
+def _search(engine, term, limit):
+    return search(engine, term, limit)
 
 
 def _infer_relations(tables):
