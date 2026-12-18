@@ -70,9 +70,27 @@ impl Connector for MongoConnector {
     }
 
     fn scan(&self, table: &str) -> Result<RecordBatch> {
+        self.scan_opts(table, None, &[], None)
+    }
+
+    /// Only `limit` is pushed to MongoDB (`.limit(n)`); projection and
+    /// filters are left to DataFusion (the engine re-applies them), so
+    /// correctness never depends on this. Filter pushdown would need a
+    /// SQL-fragment → BSON translator (roadmap).
+    fn scan_opts(
+        &self,
+        table: &str,
+        _projection: Option<&[String]>,
+        _filters: &[String],
+        limit: Option<usize>,
+    ) -> Result<RecordBatch> {
         let client = self.client()?;
         let coll = client.database(&self.db).collection::<Document>(table);
-        let cursor = coll.find(doc! {}).run()?;
+        let mut find = coll.find(doc! {});
+        if let Some(n) = limit {
+            find = find.limit(n as i64);
+        }
+        let cursor = find.run()?;
 
         let mut docs: Vec<Document> = Vec::new();
         for d in cursor {

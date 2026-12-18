@@ -158,9 +158,12 @@ truth, so no connector looks more capable than it is:
 | MongoDB | ✅ | ✅ | ✅ | — | — | — | ✅ ² |
 | Elasticsearch | ✅ | ✅ | ✅ | — | — | — | ✅ ² |
 
-<sub>Where a connector lacks pushdown, DataFusion applies the predicate after
-the scan, so results are still correct. Where it lacks streaming, a scan
-returns in one batch.</sub><br>
+<sub>Pushdown here means predicate pushdown. MongoDB and Elasticsearch also
+push the row **limit** (`.limit(n)` / `size`) even though they don't push
+predicates yet — predicate pushdown for them is on the roadmap. Where a
+connector lacks pushdown, DataFusion applies the predicate after the scan, so
+results are still correct. Where it lacks streaming, a scan returns in one
+batch.</sub><br>
 <sub>² MongoDB and Elasticsearch run in a dedicated CI integration job (Docker
 services, seeded data); their Rust tests are skipped off-CI unless
 `BDATA_MONGO_URI` / `BDATA_ES_URL` are set.</sub>

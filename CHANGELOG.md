@@ -24,6 +24,9 @@ follow [Semantic Versioning](https://semver.org/) once it reaches 1.0.
 - Audit log: every mutating API action is recorded (role, action, redacted
   detail — no connection strings or paths) and readable via admin-only
   `GET /api/audit`.
+- Limit pushdown for MongoDB (`.limit(n)`) and Elasticsearch (`size`), covered
+  by the gated NoSQL integration tests. Predicate pushdown for them remains on
+  the roadmap.
 - Guarded writes (`UPDATE`/`DELETE`/`INSERT`/`ALTER`) behind a read-only switch.
 - Saved views; cross-source advanced search (casts every column to text).
 - `Project` library — group several databases (auto-discovering their tables),

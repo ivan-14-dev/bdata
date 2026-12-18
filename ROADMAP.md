@@ -37,8 +37,9 @@ roughly by priority.
   statistics, beyond the current query log.
 - **Reproducible benchmarks** — a `benchmarks/` suite with documented
   guarantees for scans, joins, aggregation and ordering.
-- **Write & pushdown coverage** — extend write and predicate pushdown beyond
-  SQLite/PostgreSQL where the source allows it.
+- **Write & pushdown coverage** — MongoDB and Elasticsearch now push the row
+  limit; still to come: **predicate pushdown** for them (a SQL-fragment → BSON /
+  ES query-DSL translator) and write support beyond SQLite/PostgreSQL.
 
 ## Advanced / exploratory
 

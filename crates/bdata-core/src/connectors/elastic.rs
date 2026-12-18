@@ -79,9 +79,24 @@ impl Connector for ElasticConnector {
     }
 
     fn scan(&self, table: &str) -> Result<RecordBatch> {
+        self.scan_opts(table, None, &[], None)
+    }
+
+    /// Only `limit` is pushed to Elasticsearch (`size`, capped at 10 000);
+    /// projection and filters are left to DataFusion, which re-applies
+    /// them, so correctness never depends on this. Filter pushdown would
+    /// need a SQL-fragment → ES query-DSL translator (roadmap).
+    fn scan_opts(
+        &self,
+        table: &str,
+        _projection: Option<&[String]>,
+        _filters: &[String],
+        limit: Option<usize>,
+    ) -> Result<RecordBatch> {
+        let size = limit.map(|n| n.min(10_000)).unwrap_or(10_000);
         let url = format!("{}/{}/_search", self.base, table);
         let mut resp = ureq::post(&url)
-            .send_json(serde_json::json!({"size": 10000, "query": {"match_all": {}}}))?;
+            .send_json(serde_json::json!({"size": size, "query": {"match_all": {}}}))?;
         let body: Json = resp.body_mut().read_json()?;
 
         let hits = body
