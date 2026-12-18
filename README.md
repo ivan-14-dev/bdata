@@ -2,78 +2,116 @@
 
 # BDATA
 
-**Connect to every database at once. Cross and manipulate the data through one engine.**
+### One Engine. Every Data Source.
 
-A Rust kernel for data federation — connectors, catalog and a DataFusion
-query engine — with Python layers for analysis and a Supabase-style dashboard.
+**Connect, federate, query and manage data across heterogeneous databases
+through a unified, high-performance engine.**
+
+A **Rust** kernel for data federation — connectors, catalog and an
+**Apache DataFusion** query engine — with **Python** layers for analysis
+(typed DataFrames over **Apache Arrow**) and a Supabase-style dashboard.
 
 ![CI](https://github.com/ivan-14-dev/bdata/actions/workflows/ci.yml/badge.svg)
 ![License](https://img.shields.io/badge/license-AGPL--3.0--or--later-blue)
 ![Kernel](https://img.shields.io/badge/kernel-Rust-orange)
 ![Engine](https://img.shields.io/badge/engine-Apache%20DataFusion-6f42c1)
-![Layer](https://img.shields.io/badge/analysis-Python%20%7C%20Polars-3776AB)
+![Analysis](https://img.shields.io/badge/analysis-Python%20%7C%20Polars-3776AB)
 ![Connectors](https://img.shields.io/badge/connectors-9-3ecf8e)
 
 </div>
 
 ---
 
-## Overview
+## What is BDATA?
 
-BDATA registers several independent data sources under aliases, loads their
-tables, and lets you run **one SQL query that joins across all of them**.
-Results cross into Python as Arrow — typed, ready for Polars or pandas.
+BDATA is a **unified data federation and query platform**. It registers
+several independent data sources under aliases, discovers their schemas, and
+lets you run **one SQL query that joins across all of them** — a SQLite table
+with a PostgreSQL table with a CSV file with a Redis hash — then hands the
+result to Python as typed Arrow, ready for Polars or pandas.
 
-- **Rust kernel** — the `Connector` trait, the built-in connectors, and the
-  cross-source federation engine on **Apache DataFusion**. Projection and
-  filter **pushdown** send `WHERE` / column selection down into each source.
-- **Python layers** — analysis and manipulation (typed DataFrames over
-  Arrow), a config loader, a CLI, and a dashboard server.
-- **Open core** — this repository is **AGPL-3.0**; the commercial edition
-  (proprietary connectors, AI query layer) lives in a separate package.
+It is built to:
 
-## Features
+- **Unify** heterogeneous data sources behind one catalog.
+- **Federate** SQL queries across those sources, pushing work down where it can.
+- **Analyze and transform** the results as typed DataFrames.
+- **Manage** connections, projects, views and writes from code or a dashboard.
 
-| | |
-|---|---|
-| 🔌 **9 connectors** | SQLite · PostgreSQL · CSV · Parquet · NDJSON · Excel · Redis · MongoDB¹ · Elasticsearch¹ |
-| 🔗 **Federation** | Join tables across any mix of sources in one SQL query |
-| ⚡ **Pushdown** | Projection + `=` `<` `>` `AND` `OR` `IN` `LIKE` `BETWEEN` `IS NULL` `NOT` pushed into the source |
-| 📡 **Streaming** | Results flow batch-by-batch through the plan (`StreamingTableExec`); SQLite reads in bounded chunks — large tables never fully materialise |
-| 🧮 **Typed results** | Arrow hand-off → Polars / pandas; dates, timestamps, numerics preserved |
-| ✍️ **Guarded writes** | `UPDATE`/`DELETE` behind a read-only switch (off by default) |
-| 👁️ **Saved views** | Name and reuse federated queries |
-| 🖥️ **CLI + dashboard** | A REPL, and a Supabase-style web dashboard (SQL editor, table browser, schema graph) |
-| 🧩 **Extensible** | New connector = implement one trait; new column type = one file |
+The repository you are reading is the **open core** (AGPL-3.0). A commercial
+edition (proprietary connectors, AI query layer) lives in a separate package.
 
-<sub>¹ MongoDB and Elasticsearch connectors compile and integrate, but aren't covered by CI (no server in the test environment).</sub>
+## Capabilities
+
+**Federation & query**
+- One SQL query joins tables across any mix of sources (Apache DataFusion).
+- Projection + filter **pushdown** (`=` `<` `>` `AND` `OR` `IN` `LIKE`
+  `BETWEEN` `IS NULL` `NOT`) sent into sources that support it.
+- Saved **views** — name and reuse a federated query.
+
+**Integration**
+- **9 connectors**: SQLite · PostgreSQL · CSV · Parquet · NDJSON · Excel ·
+  Redis · MongoDB · Elasticsearch (see the [capability matrix](#connectors)).
+- Automatic **schema discovery** — list a source and all its tables load.
+- Central **type mapping**: int, float, text, bool, date, timestamp, binary,
+  time → Arrow, in one file.
+
+**Analysis & results**
+- Typed Arrow hand-off → Polars / pandas (dates, timestamps, numerics kept).
+- **Projects** — group several databases, connect them as one, save & reload.
+- Cross-source **advanced search** — one term, every source, any type.
+
+**Operate**
+- **Guarded writes** — `UPDATE` / `DELETE` / `INSERT` / `ALTER` behind a
+  read-only switch (off by default).
+- **Dashboard** (Supabase-style): table editor, database health, SQL editor,
+  charts, schema graph, projects, query observability.
+- **CLI** REPL and a Python SDK.
 
 ## Architecture
 
+BDATA is layered by responsibility. Items marked _(planned)_ are on the
+[roadmap](ROADMAP.md), not in this release.
+
 ```
-┌──────────────────────────── Python layers ────────────────────────────┐
-│  analysis (Polars/pandas)   ·   dashboard & explorer   ·   config / CLI │
-└───────────────────────────────┬────────────────────────────────────────┘
-                                 │  PyO3 (import bdata)  ·  Arrow, typed
-┌───────────────────────────────▼─────────── Rust kernel ────────────────┐
-│  FederationEngine  (Apache DataFusion: planning, joins, SQL)            │
-│        ▲  pushdown (projection + filters) via a custom TableProvider    │
-│  Connector trait  ──▶  SQLite, PostgreSQL, CSV, Parquet, JSON, Excel,   │
-│                        Redis, MongoDB, Elasticsearch                    │
-│  rowset::TableBuilder  ──  one place maps every column type → Arrow     │
-└─────────────────────────────────────────────────────────────────────────┘
+┌───────────────────────── Interfaces & Applications ─────────────────────────┐
+│   Dashboard   ·   CLI   ·   Python SDK   ·   REST API (planned)              │
+└───────────────────────────────────┬──────────────────────────────────────────┘
+┌───────────────────────── Application & Service Layer ───────────────────────┐
+│   Projects   ·   Configuration   ·   Query management   ·   Token auth       │
+│   (RBAC, secrets, audit logs — planned)                                      │
+└───────────────────────────────────┬──────────────────────────────────────────┘
+┌──────────────────────────── BDATA Federation Engine ────────────────────────┐
+│   SQL parser · Query planner · Optimizer · Execution      (Apache DataFusion)│
+└───────────────────────────────────┬──────────────────────────────────────────┘
+┌──────────────────────────── Data Integration Layer ─────────────────────────┐
+│   Connector registry · Schema discovery · Type mapping · Pushdown            │
+└───────────────────────────────────┬──────────────────────────────────────────┘
+┌──────────────────────────────── Data Sources ───────────────────────────────┐
+│   Databases: PostgreSQL · SQLite · MongoDB · Redis                           │
+│   Files:     CSV · JSON · Excel · Parquet                                    │
+│   Search:    Elasticsearch                                                   │
+└──────────────────────────────────────────────────────────────────────────────┘
 ```
+
+The kernel crosses into Python through **PyO3** (`import bdata`); results
+travel as **Arrow**, preserving column types.
 
 ## Quick start
 
+Install progressively — the Rust kernel first, then the Python analysis layer:
+
 ```bash
-# Build the Rust kernel into the `bdata` Python module
+# 1. Build dependency
 pip install maturin
+
+# 2. Build & install the Rust kernel as the `bdata` Python module
 maturin develop -m crates/bdata-py/Cargo.toml
 
-# Analysis layer (typed DataFrames)
+# 3. Install the Python analysis layer (typed DataFrames)
 pip install -e "python/[polars]"
 ```
+
+Run one query across two different sources:
 
 ```python
 import bdata
@@ -97,8 +135,8 @@ Or group several databases into a **project** and query them as one:
 from bdata_analysis import Project
 
 p = (Project("shop")
-       .sqlite("local", "shop.db", tables=["clients"])
-       .postgres("cloud", "host=db dbname=prod user=app", tables=["orders"])
+       .sqlite("local", "shop.db")                 # tables auto-discovered
+       .postgres("cloud", "host=db dbname=prod user=app")
        .csv("imports", "stock.csv"))
 eng = p.connect()                       # every database connected & loaded
 p.search("Douala")                      # advanced search across all sources
@@ -107,23 +145,34 @@ p.save("shop.bdata.json")               # persist the project structure
 
 ## Connectors
 
-| Method | Source |
-|---|---|
-| `add_sqlite(alias, path)` | SQLite |
-| `add_postgres(alias, conninfo)` | PostgreSQL |
-| `add_csv` / `add_parquet` / `add_json` / `add_excel` `(alias, path)` | Files |
-| `add_redis(alias, url)` | Redis (HASH keys) |
-| `add_mongo(alias, uri, db)` | MongoDB |
-| `add_elastic(alias, base_url)` | Elasticsearch |
+All connectors support **connection**, **schema discovery** and **read**.
+They differ in write, pushdown and streaming — this matrix is the source of
+truth, so no connector looks more capable than it is:
 
-Column types are normalized to Arrow in one place: int, float, text, bool,
-date, timestamp, **binary** (BLOB / `bytea`) and **time**. PostgreSQL `uuid`
-and `json`/`jsonb` surface as text; unknown types fall back to text.
+| Connector | Connection | Schema | Read | Write | Pushdown | Streaming | CI |
+|---|:--:|:--:|:--:|:--:|:--:|:--:|:--:|
+| SQLite | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| PostgreSQL | ✅ | ✅ | ✅ | ✅ | ✅ | — | ✅ |
+| CSV / Parquet / JSON / Excel | ✅ | ✅ | ✅ | — | — | — | ✅ |
+| Redis | ✅ | ✅ | ✅ | — | — | — | ✅ |
+| MongoDB | ✅ | ✅ | ✅ | — | — | — | ✅ ² |
+| Elasticsearch | ✅ | ✅ | ✅ | — | — | — | ✅ ² |
+
+<sub>Where a connector lacks pushdown, DataFusion applies the predicate after
+the scan, so results are still correct. Where it lacks streaming, a scan
+returns in one batch.</sub><br>
+<sub>² MongoDB and Elasticsearch run in a dedicated CI integration job (Docker
+services, seeded data); their Rust tests are skipped off-CI unless
+`BDATA_MONGO_URI` / `BDATA_ES_URL` are set.</sub>
+
+Methods: `add_sqlite(alias, path)`, `add_postgres(alias, conninfo)`,
+`add_csv` / `add_parquet` / `add_json` / `add_excel` `(alias, path)`,
+`add_redis(alias, url)`, `add_mongo(alias, uri, db)`,
+`add_elastic(alias, base_url)`.
 
 ## Dashboard & CLI
 
 ```python
-# Supabase-style web dashboard, wired to the live engine
 from bdata_analysis import serve_dashboard
 httpd = serve_dashboard(eng, "web/dashboard.html", port=8000,
                         projects_dir="projects", token=None)
@@ -134,26 +183,54 @@ The dashboard covers a spreadsheet-style **table editor** (sort, column types,
 row count, add / drop columns, edit / insert / delete, filters, pagination), a
 **Database** section (connection health, inferred keys & relations), an **SQL
 editor** (saved snippets, ⌘/Ctrl+Enter, execution time), cross-source
-**search**, **charts**, **projects** (save a set of databases and switch
-between them) and **observability** (query log + timings). Pass a `token` to
-require `?token=…` (or an `X-BDATA-Token` header).
+**search**, **charts**, **projects** and **observability** (query log +
+timings).
 
 ```bash
 cargo run -p bdata-core --bin bdata     # interactive REPL
 ```
 
+## Performance
+
+BDATA pushes projection and filters into sources that support them, and
+streams scans where implemented (SQLite reads in bounded chunks via
+`StreamingTableExec`), so a source table is not necessarily pulled into memory
+in full before filtering.
+
+This is a scan-level guarantee, **not** a whole-query one: DataFusion may
+materialise intermediate results for `JOIN`, `GROUP BY` and `ORDER BY`. Treat
+the above as the engine's real behaviour, not a claim of zero materialisation.
+Reproducible benchmarks are on the [roadmap](ROADMAP.md).
+
+## Security
+
+- The dashboard server is **read-only by default**; writes require an explicit
+  switch.
+- Set `token=` on `serve_dashboard` to require authentication. Prefer the
+  **`X-BDATA-Token` header** over the `?token=…` query parameter — URLs can be
+  recorded in browser history, proxy and server logs.
+- For any non-local deployment, put the server behind **HTTPS** and a real
+  secret store. RBAC, per-project isolation, secret management and audit logs
+  are on the [roadmap](ROADMAP.md).
+
+See [SECURITY.md](SECURITY.md) for how to report a vulnerability.
+
 ## Documentation
 
 Full usage guide — every connector, federation, pushdown, writes, views,
 config, CLI, dashboard, and how to extend BDATA — in
-[`docs/guide.md`](docs/guide.md).
+[`docs/guide.md`](docs/guide.md). Roadmap in [ROADMAP.md](ROADMAP.md);
+changes in [CHANGELOG.md](CHANGELOG.md).
 
 ## Contributing
 
-See [`CONTRIBUTING.md`](CONTRIBUTING.md). Adding a connector means implementing
-the `Connector` trait; adding a column type is a one-file change in
-`rowset.rs`. Contributions are covered by the [CLA](CLA.md).
+Issues and PRs welcome. A new connector = implement the `Connector` trait
+(`name`, `list_tables`, `scan`); a new column type = one variant in
+`rowset.rs`. See [CONTRIBUTING.md](CONTRIBUTING.md) and the
+[contributor guide](docs/guide.md#étendre-bdata). All contributors sign the
+[CLA](CLA.md).
 
 ## License
 
-GNU Affero General Public License v3.0 or later — see [`LICENSE`](LICENSE).
+Open core under **AGPL-3.0-or-later** (see [LICENSE](LICENSE)). The commercial
+edition (proprietary connectors, AI query layer) is distributed separately.

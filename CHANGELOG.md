@@ -1,0 +1,34 @@
+# Changelog
+
+All notable changes to this project are documented here. The format is based
+on [Keep a Changelog](https://keepachangelog.com/), and the project aims to
+follow [Semantic Versioning](https://semver.org/) once it reaches 1.0.
+
+## [Unreleased]
+
+### Added
+- Rust federation kernel on Apache DataFusion: planning, cross-source joins,
+  SQL, projection + filter pushdown, streaming scans (SQLite).
+- 9 connectors — SQLite, PostgreSQL, CSV, Parquet, NDJSON, Excel, Redis,
+  MongoDB, Elasticsearch — with schema discovery and central type mapping.
+- Column types mapped to Arrow in one place: int, float, text, bool, date,
+  timestamp, binary, time. PostgreSQL maps `uuid`/`json`/`jsonb` → text,
+  `bytea` → binary, `time` → time.
+- Typed Arrow → Polars / pandas hand-off; CLI REPL; config loader.
+- Guarded writes (`UPDATE`/`DELETE`/`INSERT`/`ALTER`) behind a read-only switch.
+- Saved views; cross-source advanced search (casts every column to text).
+- `Project` library — group several databases (auto-discovering their tables),
+  query them as one, and save/reload the project structure.
+- Supabase-style dashboard: table editor (sort, column types, row count,
+  add/drop columns, edit/insert/delete, filters, pagination), Database section
+  (connection health, inferred keys & relations), SQL editor (saved snippets,
+  ⌘/Ctrl+Enter, execution time), charts, schema graph, projects (save/load/
+  switch), observability (query log + timings). Optional `token` auth.
+- CI: Rust + Python test suites, gated MongoDB/Elasticsearch integration job,
+  multi-platform wheel + sdist release workflow.
+- Docs: full usage guide, roadmap, security policy, contributor guide.
+
+### Notes
+- Pre-1.0: APIs may change. See [ROADMAP.md](ROADMAP.md) for what's planned.
+
+[Unreleased]: https://github.com/ivan-14-dev/bdata/commits/main

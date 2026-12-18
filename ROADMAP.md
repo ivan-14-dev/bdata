@@ -1,0 +1,57 @@
+# BDATA Roadmap
+
+This is a public, best-effort plan — not a commitment. Items marked
+_shipped_ are in the current open core; the rest are proposals, ordered
+roughly by priority.
+
+## Shipped (open core)
+
+- Rust federation kernel on Apache DataFusion (planning, joins, SQL).
+- 9 connectors (SQLite, PostgreSQL, CSV, Parquet, NDJSON, Excel, Redis,
+  MongoDB, Elasticsearch) with schema discovery and type mapping.
+- Projection + filter pushdown; streaming scans (SQLite).
+- Typed Arrow → Polars / pandas hand-off.
+- Guarded writes (`UPDATE` / `DELETE` / `INSERT` / `ALTER`).
+- Saved views; cross-source advanced search.
+- Projects (library + dashboard): group several databases, save & switch.
+- Supabase-style dashboard: table editor (sort, types, add/drop columns),
+  database health, SQL editor (snippets, shortcuts), charts, schema graph,
+  observability (query log + timings).
+- CLI REPL; config loader; token auth on the dashboard server.
+- CI: Rust + Python tests, gated MongoDB/Elasticsearch integration job,
+  multi-platform wheel release workflow.
+
+## High priority
+
+- **Unified Data Catalog** — a central, browsable catalog of sources, tables,
+  columns, types and inferred relations across all connectors. (The dashboard
+  and `catalog()` are the seed of this.)
+- **Advanced security** — users, roles & permissions (RBAC), secret
+  management, audit logs, per-project isolation.
+- **Query observability** — latency, memory, error rates and per-source
+  statistics, beyond the current query log.
+- **Reproducible benchmarks** — a `benchmarks/` suite with documented
+  guarantees for scans, joins, aggregation and ordering.
+- **Write & pushdown coverage** — extend write and predicate pushdown beyond
+  SQLite/PostgreSQL where the source allows it.
+
+## Advanced / exploratory
+
+- **Data transformation pipelines** — declarative cleaning, transformation and
+  synchronization between sources.
+- **AI query assistant** — natural language → SQL with an explained execution
+  plan (commercial edition).
+- **Plugin connector SDK** — let third parties build and register their own
+  connectors.
+- **REST API** — expose federated queries and the catalog over HTTP.
+- **Richer types** — native Decimal (precision/scale), UUID, JSON/JSONB,
+  arrays.
+
+## Product shape
+
+Three strategic tracks guide the above:
+
+- **BDATA Core** — Rust engine, DataFusion, connectors, federation, Arrow.
+- **BDATA SDK & Tools** — Python SDK, CLI, API, configuration, automation.
+- **BDATA Studio** — dashboard, connection management, catalog, visualization,
+  security and observability.
