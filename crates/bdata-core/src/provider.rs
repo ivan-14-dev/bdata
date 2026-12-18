@@ -1,23 +1,49 @@
 //! A DataFusion `TableProvider` that pushes projection and filters down
-//! to a `Connector`'s source, materialising only the reduced result.
+//! to a `Connector`'s source and **streams** the result batch by batch
+//! (via `StreamingTableExec`), so large results never materialise fully.
 //!
 //! Filters are reported as **Inexact**, so DataFusion always re-applies
 //! them on top: pushdown is a pure optimisation and never affects
-//! correctness, even when a connector ignores the hints or we translate
-//! only part of a predicate.
+//! correctness.
 
 use std::sync::Arc;
 
 use async_trait::async_trait;
 use datafusion::arrow::datatypes::SchemaRef;
+use datafusion::arrow::record_batch::RecordBatch;
 use datafusion::catalog::Session;
 use datafusion::common::{DataFusionError, Result as DFResult};
-use datafusion::datasource::{MemTable, TableProvider, TableType};
+use datafusion::datasource::{TableProvider, TableType};
+use datafusion::execution::TaskContext;
 use datafusion::logical_expr::{Expr, Operator, TableProviderFilterPushDown};
-use datafusion::physical_plan::ExecutionPlan;
+use datafusion::physical_expr::LexOrdering;
+use datafusion::physical_plan::stream::RecordBatchStreamAdapter;
+use datafusion::physical_plan::streaming::{PartitionStream, StreamingTableExec};
+use datafusion::physical_plan::{ExecutionPlan, SendableRecordBatchStream};
 use datafusion::scalar::ScalarValue;
+use tokio_stream::wrappers::ReceiverStream;
 
 use crate::connectors::Connector;
+
+fn arrow_err(e: datafusion::arrow::error::ArrowError) -> DataFusionError {
+    DataFusionError::ArrowError(Box::new(e), None)
+}
+
+/// Keep only the requested columns, in order (by name).
+fn project_batch(b: RecordBatch, names: &Option<Vec<String>>) -> anyhow::Result<RecordBatch> {
+    match names {
+        None => Ok(b),
+        Some(ns) => {
+            let idx: Vec<usize> = ns
+                .iter()
+                .map(|n| b.schema().index_of(n))
+                .collect::<std::result::Result<_, _>>()?;
+            Ok(b.project(&idx)?)
+        }
+    }
+}
+
+// ---- TableProvider ----
 
 pub struct ConnectorTable {
     conn: Arc<dyn Connector>,
@@ -40,6 +66,123 @@ impl std::fmt::Debug for ConnectorTable {
     }
 }
 
+#[async_trait]
+impl TableProvider for ConnectorTable {
+    fn schema(&self) -> SchemaRef {
+        self.schema.clone()
+    }
+
+    fn table_type(&self) -> TableType {
+        TableType::Base
+    }
+
+    fn supports_filters_pushdown(
+        &self,
+        filters: &[&Expr],
+    ) -> DFResult<Vec<TableProviderFilterPushDown>> {
+        Ok(filters.iter().map(|_| TableProviderFilterPushDown::Inexact).collect())
+    }
+
+    async fn scan(
+        &self,
+        _state: &dyn Session,
+        projection: Option<&[usize]>,
+        filters: &[Expr],
+        limit: Option<usize>,
+    ) -> DFResult<Arc<dyn ExecutionPlan>> {
+        let names: Option<Vec<String>> = projection
+            .map(|idx| idx.iter().map(|&i| self.schema.field(i).name().clone()).collect());
+        let sql_filters: Vec<String> = filters.iter().filter_map(expr_to_sql).collect();
+
+        let projected_schema = match &names {
+            Some(ns) => {
+                let idx: Vec<usize> = ns
+                    .iter()
+                    .map(|n| self.schema.index_of(n))
+                    .collect::<std::result::Result<_, _>>()
+                    .map_err(arrow_err)?;
+                Arc::new(self.schema.project(&idx).map_err(arrow_err)?)
+            }
+            None => self.schema.clone(),
+        };
+
+        let partition = Arc::new(ConnectorPartition {
+            conn: self.conn.clone(),
+            table: self.table.clone(),
+            names,
+            filters: sql_filters,
+            limit,
+            schema: projected_schema.clone(),
+        });
+        let partitions: Vec<Arc<dyn PartitionStream>> = vec![partition];
+        let exec = StreamingTableExec::try_new(
+            projected_schema,
+            partitions,
+            None,
+            std::iter::empty::<LexOrdering>(),
+            false,
+            limit,
+        )?;
+        Ok(Arc::new(exec))
+    }
+}
+
+// ---- PartitionStream: stream batches from the connector ----
+
+struct ConnectorPartition {
+    conn: Arc<dyn Connector>,
+    table: String,
+    names: Option<Vec<String>>,
+    filters: Vec<String>,
+    limit: Option<usize>,
+    schema: SchemaRef,
+}
+
+impl std::fmt::Debug for ConnectorPartition {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ConnectorPartition").field("table", &self.table).finish()
+    }
+}
+
+impl PartitionStream for ConnectorPartition {
+    fn schema(&self) -> &SchemaRef {
+        &self.schema
+    }
+
+    fn execute(&self, _ctx: Arc<TaskContext>) -> SendableRecordBatchStream {
+        let (tx, rx) = tokio::sync::mpsc::channel::<DFResult<RecordBatch>>(4);
+        let conn = self.conn.clone();
+        let table = self.table.clone();
+        let names = self.names.clone();
+        let filters = self.filters.clone();
+        let limit = self.limit;
+
+        // The connector read is synchronous (and some drive their own
+        // runtime), so it runs on a dedicated thread feeding the channel.
+        std::thread::spawn(move || {
+            let it = match conn.scan_batches(&table, names.as_deref(), &filters, limit) {
+                Ok(it) => it,
+                Err(e) => {
+                    let _ = tx.blocking_send(Err(DataFusionError::External(e.into())));
+                    return;
+                }
+            };
+            for item in it {
+                let r = item
+                    .and_then(|b| project_batch(b, &names))
+                    .map_err(|e| DataFusionError::External(e.into()));
+                if tx.blocking_send(r).is_err() {
+                    break;
+                }
+            }
+        });
+
+        Box::pin(RecordBatchStreamAdapter::new(self.schema.clone(), ReceiverStream::new(rx)))
+    }
+}
+
+// ---- filter translation ----
+
 fn scalar_to_sql(v: &ScalarValue) -> Option<String> {
     use ScalarValue::*;
     Some(match v {
@@ -59,8 +202,6 @@ fn scalar_to_sql(v: &ScalarValue) -> Option<String> {
     })
 }
 
-/// Translate a DataFusion filter expression into an SQL fragment, or
-/// None if we can't safely push it (DataFusion then applies it itself).
 fn expr_to_sql(e: &Expr) -> Option<String> {
     match e {
         Expr::Column(c) => Some(format!("\"{}\"", c.name)),
@@ -98,7 +239,6 @@ fn expr_to_sql(e: &Expr) -> Option<String> {
             Some(format!("({e} {op} ({}))", items.join(", ")))
         }
         Expr::Like(lk) => {
-            // Skip ILIKE / custom escape: dialects differ, DataFusion re-applies.
             if lk.case_insensitive || lk.escape_char.is_some() {
                 return None;
             }
@@ -108,70 +248,5 @@ fn expr_to_sql(e: &Expr) -> Option<String> {
             Some(format!("({e} {op} {p})"))
         }
         _ => None,
-    }
-}
-
-#[async_trait]
-impl TableProvider for ConnectorTable {
-    fn schema(&self) -> SchemaRef {
-        self.schema.clone()
-    }
-
-    fn table_type(&self) -> TableType {
-        TableType::Base
-    }
-
-    fn supports_filters_pushdown(
-        &self,
-        filters: &[&Expr],
-    ) -> DFResult<Vec<TableProviderFilterPushDown>> {
-        Ok(filters.iter().map(|_| TableProviderFilterPushDown::Inexact).collect())
-    }
-
-    async fn scan(
-        &self,
-        state: &dyn Session,
-        projection: Option<&[usize]>,
-        filters: &[Expr],
-        limit: Option<usize>,
-    ) -> DFResult<Arc<dyn ExecutionPlan>> {
-        let names: Option<Vec<String>> = projection
-            .map(|idx| idx.iter().map(|&i| self.schema.field(i).name().clone()).collect());
-        let sql_filters: Vec<String> = filters.iter().filter_map(expr_to_sql).collect();
-
-        // Connectors are synchronous (and some, like Postgres, spin their
-        // own runtime), so run the scan on a blocking thread rather than
-        // on the async executor that drives this query.
-        let conn = self.conn.clone();
-        let table = self.table.clone();
-        let batch = tokio::task::spawn_blocking(move || {
-            conn.scan_opts(&table, names.as_deref(), &sql_filters, limit)
-        })
-        .await
-        .map_err(|e| DataFusionError::External(Box::new(e)))?
-        .map_err(|e| DataFusionError::External(e.into()))?;
-
-        // Project to exactly the requested columns, in order, so the
-        // plan's schema matches whatever the connector returned.
-        let batch = if let Some(idx) = projection {
-            let want: DFResult<Vec<usize>> = idx
-                .iter()
-                .map(|&i| {
-                    let n = self.schema.field(i).name();
-                    batch
-                        .schema()
-                        .index_of(n)
-                        .map_err(|e| DataFusionError::ArrowError(Box::new(e), None))
-                })
-                .collect();
-            batch
-                .project(&want?)
-                .map_err(|e| DataFusionError::ArrowError(Box::new(e), None))?
-        } else {
-            batch
-        };
-
-        let mem = MemTable::try_new(batch.schema(), vec![vec![batch]])?;
-        mem.scan(state, None, &[], limit).await
     }
 }

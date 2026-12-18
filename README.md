@@ -39,6 +39,7 @@ Results cross into Python as Arrow — typed, ready for Polars or pandas.
 | 🔌 **9 connectors** | SQLite · PostgreSQL · CSV · Parquet · NDJSON · Excel · Redis · MongoDB¹ · Elasticsearch¹ |
 | 🔗 **Federation** | Join tables across any mix of sources in one SQL query |
 | ⚡ **Pushdown** | Projection + `=` `<` `>` `AND` `OR` `IN` `LIKE` `BETWEEN` `IS NULL` `NOT` pushed into the source |
+| 📡 **Streaming** | Results flow batch-by-batch through the plan (`StreamingTableExec`); SQLite reads in bounded chunks — large tables never fully materialise |
 | 🧮 **Typed results** | Arrow hand-off → Polars / pandas; dates, timestamps, numerics preserved |
 | ✍️ **Guarded writes** | `UPDATE`/`DELETE` behind a read-only switch (off by default) |
 | 👁️ **Saved views** | Name and reuse federated queries |

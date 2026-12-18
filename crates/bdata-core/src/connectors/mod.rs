@@ -49,6 +49,21 @@ pub trait Connector: Send + Sync {
         self.scan(table)
     }
 
+    /// Read a table as a stream of Arrow batches, pushing work to the
+    /// source as `scan_opts` does. The default yields a single batch;
+    /// connectors that can read incrementally (e.g. SQLite) override this
+    /// to emit many bounded batches, so large results never materialise
+    /// fully in memory.
+    fn scan_batches(
+        &self,
+        table: &str,
+        projection: Option<&[String]>,
+        filters: &[String],
+        limit: Option<usize>,
+    ) -> Result<Box<dyn Iterator<Item = Result<RecordBatch>> + Send>> {
+        Ok(Box::new(std::iter::once(self.scan_opts(table, projection, filters, limit))))
+    }
+
     /// Execute a write statement (UPDATE/DELETE/INSERT) against the
     /// source in its own dialect, returning the number of affected
     /// rows. Default: refused (read-only source). Writes are additionally

@@ -107,6 +107,15 @@ est toujours correct. Concrètement, `SELECT nom FROM pg_clients WHERE
 ville IN ('Douala')` exécute `SELECT "nom" ... WHERE ("ville" IN
 ('Douala'))` côté Postgres, pas un rapatriement complet.
 
+## Streaming
+
+Les résultats traversent le plan **par lots** (`StreamingTableExec`), ils
+ne sont pas matérialisés d'un bloc. Le connecteur SQLite lit réellement
+par paquets (un thread pousse les lots dans un canal) ; les autres
+connecteurs émettent un seul lot, que le plan diffuse quand même. Un
+connecteur peut activer la lecture par paquets en surchargeant
+`scan_batches` (voir `connectors/sqlite.rs`).
+
 ## Écriture encadrée
 
 Les écritures sont **interdites par défaut** (lecture seule).

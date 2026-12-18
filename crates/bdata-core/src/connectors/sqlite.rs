@@ -54,6 +54,20 @@ impl SqliteConnector {
         Ok(cols)
     }
 
+    fn resolve_cols(&self, table: &str, projection: Option<&[String]>) -> Result<Vec<(String, LType)>> {
+        let all = self.columns(table)?;
+        Ok(match projection {
+            Some(p) => {
+                let picked: Vec<_> = p
+                    .iter()
+                    .filter_map(|n| all.iter().find(|(cn, _)| cn == n).cloned())
+                    .collect();
+                if picked.is_empty() { all } else { picked }
+            }
+            None => all,
+        })
+    }
+
     fn scan_cols(
         &self,
         table: &str,
@@ -131,17 +145,62 @@ impl Connector for SqliteConnector {
         filters: &[String],
         limit: Option<usize>,
     ) -> Result<RecordBatch> {
-        let all = self.columns(table)?;
-        let cols: Vec<(String, LType)> = match projection {
-            Some(p) => {
-                let picked: Vec<_> = p
-                    .iter()
-                    .filter_map(|n| all.iter().find(|(cn, _)| cn == n).cloned())
-                    .collect();
-                if picked.is_empty() { all } else { picked }
-            }
-            None => all,
-        };
+        let cols = self.resolve_cols(table, projection)?;
         self.scan_cols(table, &cols, filters, limit)
+    }
+
+    fn scan_batches(
+        &self,
+        table: &str,
+        projection: Option<&[String]>,
+        filters: &[String],
+        limit: Option<usize>,
+    ) -> Result<Box<dyn Iterator<Item = Result<RecordBatch>> + Send>> {
+        const BATCH: usize = 8192;
+        let cols = self.resolve_cols(table, projection)?;
+        let sel = cols.iter().map(|(c, _)| format!("\"{c}\"")).collect::<Vec<_>>().join(", ");
+        let mut sql = format!("SELECT {sel} FROM \"{table}\"");
+        if !filters.is_empty() {
+            sql += &format!(" WHERE {}", filters.join(" AND "));
+        }
+        if let Some(n) = limit {
+            sql += &format!(" LIMIT {n}");
+        }
+        let path = self.path.clone();
+        let (tx, rx) = std::sync::mpsc::sync_channel::<Result<RecordBatch>>(4);
+        std::thread::spawn(move || {
+            let run = || -> Result<()> {
+                let conn = Connection::open(&path)?;
+                let mut stmt = conn.prepare(&sql)?;
+                let mut rows = stmt.query([])?;
+                let mut tb = TableBuilder::new(&cols);
+                let mut n = 0usize;
+                while let Some(row) = rows.next()? {
+                    for i in 0..cols.len() {
+                        let v = match row.get::<_, SqliteValue>(i)? {
+                            SqliteValue::Integer(x) => Value::Int(x),
+                            SqliteValue::Real(x) => Value::Float(x),
+                            SqliteValue::Text(s) => Value::Text(s),
+                            _ => Value::Null,
+                        };
+                        tb.push_cell(i, v);
+                    }
+                    n += 1;
+                    if n >= BATCH {
+                        let full = std::mem::replace(&mut tb, TableBuilder::new(&cols));
+                        if tx.send(full.finish()).is_err() {
+                            return Ok(());
+                        }
+                        n = 0;
+                    }
+                }
+                let _ = tx.send(tb.finish()); // final (possibly empty) batch carries the schema
+                Ok(())
+            };
+            if let Err(e) = run() {
+                let _ = tx.send(Err(e));
+            }
+        });
+        Ok(Box::new(rx.into_iter()))
     }
 }
