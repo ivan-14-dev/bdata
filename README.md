@@ -186,6 +186,12 @@ editor** (saved snippets, ⌘/Ctrl+Enter, execution time), cross-source
 **search**, **charts**, **projects** and **observability** (query log +
 timings).
 
+| Overview | Schema graph |
+|---|---|
+| ![Overview](docs/images/home.png) | ![Schema graph](docs/images/schema.png) |
+| **Database — health & relations** | **Observability** |
+| ![Database](docs/images/database.png) | ![Observability](docs/images/observability.png) |
+
 ```bash
 cargo run -p bdata-core --bin bdata     # interactive REPL
 ```
@@ -200,7 +206,18 @@ in full before filtering.
 This is a scan-level guarantee, **not** a whole-query one: DataFusion may
 materialise intermediate results for `JOIN`, `GROUP BY` and `ORDER BY`. Treat
 the above as the engine's real behaviour, not a claim of zero materialisation.
-Reproducible benchmarks are on the [roadmap](ROADMAP.md).
+
+Reproducible benchmarks live in [`benchmarks/`](benchmarks/) — run
+`python benchmarks/bench.py --rows 200000`. Example (200k rows/table, 2-core
+cloud workspace, debug build; numbers are machine-dependent):
+
+| query | median ms |
+|---|--:|
+| full scan + count | 145 |
+| filtered scan (pushdown) | 90 |
+| aggregation (GROUP BY) | 83 |
+| join (SQLite × SQLite) | 182 |
+| cross-source join (SQLite × CSV) | 108 |
 
 ## Security
 

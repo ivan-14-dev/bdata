@@ -26,7 +26,9 @@ follow [Semantic Versioning](https://semver.org/) once it reaches 1.0.
   switch), observability (query log + timings). Optional `token` auth.
 - CI: Rust + Python test suites, gated MongoDB/Elasticsearch integration job,
   multi-platform wheel + sdist release workflow.
-- Docs: full usage guide, roadmap, security policy, contributor guide.
+- Docs: full usage guide, roadmap, security policy, contributor guide,
+  connector capability matrix, dashboard screenshots, and a reproducible
+  `benchmarks/` suite.
 
 ### Notes
 - Pre-1.0: APIs may change. See [ROADMAP.md](ROADMAP.md) for what's planned.
