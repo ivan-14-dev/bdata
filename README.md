@@ -224,7 +224,7 @@ curl -s -X POST http://127.0.0.1:8900/api/query \
 ```
 
 Endpoints: `GET /api/health · /api/catalog[?counts=1] · /api/catalog/snapshot ·
-/api/metrics · /api/audit · /api/projects`, `POST /api/query · /api/search ·
+/api/metrics · /api/audit · /api/projects`, `POST /api/query · /api/search · /api/stats ·
 /api/catalog/snapshot · /api/sources/add · /api/sources/remove ·
 /api/views/create · /api/rows/{insert,update,delete} · /api/columns/{add,drop}
 · /api/projects/{save,load}`. Keys also load from `BDATA_API_KEYS`

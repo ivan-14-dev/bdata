@@ -536,6 +536,31 @@ def catalog(engine, with_counts: bool = False) -> dict:
     }
 
 
+def column_stats(engine, view: str) -> dict:
+    """Per-column statistics for one loaded view: row total, null count and
+    distinct count. Computed in a single scan (one aggregate query)."""
+    cat = catalog(engine)
+    table = next((t for t in cat["tables"] if t["view"] == view), None)
+    if table is None:
+        raise ValueError(f"unknown view {view!r}")
+    cols = [c["name"] for c in table["columns"]]
+    if not cols:
+        return {"view": view, "rows": 0, "columns": []}
+    parts = ["COUNT(*)"]
+    for c in cols:
+        parts.append(f'COUNT("{c}")')
+        parts.append(f'COUNT(DISTINCT "{c}")')
+    _c, rows = engine.sql(f'SELECT {", ".join(parts)} FROM {view}')
+    r = rows[0]
+    total = int(r[0])
+    out = []
+    for i, c in enumerate(cols):
+        non_null = int(r[1 + i * 2])
+        distinct = int(r[2 + i * 2])
+        out.append({"name": c, "nulls": total - non_null, "distinct": distinct})
+    return {"view": view, "rows": total, "columns": out}
+
+
 # ---------------------------------------------------------------------------
 # BDATA library: Project — connect to any mix of databases in code
 # ---------------------------------------------------------------------------

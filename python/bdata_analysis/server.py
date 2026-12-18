@@ -35,7 +35,7 @@ from urllib.parse import urlparse
 from . import (
     _add_source, _alter_add_column, _alter_drop_column, _delete_row, _health,
     _insert_row, _list_projects, _load_project, _save_project, _search,
-    _update_cell, catalog,
+    _update_cell, catalog, column_stats,
 )
 
 ROLES = {"read": 0, "write": 1, "admin": 2}
@@ -194,6 +194,7 @@ ROUTES = {
     ("GET", "/api/projects"): ("read", "projects_list"),
     ("POST", "/api/query"): ("read", "query"),
     ("POST", "/api/search"): ("read", "search"),
+    ("POST", "/api/stats"): ("read", "stats"),
     ("POST", "/api/projects/save"): ("write", "projects_save"),
     ("POST", "/api/projects/load"): ("write", "projects_load"),
     ("POST", "/api/sources/add"): ("write", "sources_add"),
@@ -306,6 +307,9 @@ def serve_api(port=8900, host="127.0.0.1", keys=None, setup=None,
 
         def h_search(self, p, role):
             return executor.run(lambda e: _search(e, p.get("term", ""), p.get("limit", 50)))
+
+        def h_stats(self, p, role):
+            return executor.run(lambda e: column_stats(e, p["view"]))
 
         def h_projects_list(self, p, role):
             return {"projects": _list_projects(projects_dir)}

@@ -102,6 +102,14 @@ def test_catalog_with_counts(shop):
     assert t["rows"] == 3
 
 
+def test_column_stats(shop):
+    st = A.column_stats(shop, "shop_clients")
+    assert st["rows"] == 3
+    by = {c["name"]: c for c in st["columns"]}
+    assert by["nom"]["distinct"] == 3 and by["nom"]["nulls"] == 0
+    assert by["ville"]["distinct"] == 2  # Douala, Yaoundé
+
+
 def test_health_probe(shop):
     h = A._health(shop)
     assert h["ok"] is True

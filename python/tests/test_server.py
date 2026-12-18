@@ -77,6 +77,12 @@ def test_query_and_metrics(api):
     assert st == 200 and m["count"] >= 1
 
 
+def test_stats_endpoint(api):
+    st, j = _call(api, "POST", "/api/stats", {"view": "rh_clients"}, "R")
+    assert st == 200 and j["rows"] == 2
+    assert {c["name"] for c in j["columns"]} >= {"id", "nom"}
+
+
 def test_catalog_counts_and_snapshot(api):
     st, j = _call(api, "GET", "/api/catalog?counts=1", None, "R")
     assert st == 200
