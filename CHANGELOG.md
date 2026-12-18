@@ -15,6 +15,9 @@ follow [Semantic Versioning](https://semver.org/) once it reaches 1.0.
   timestamp, binary, time. PostgreSQL maps `uuid`/`json`/`jsonb` → text,
   `bytea` → binary, `time` → time.
 - Typed Arrow → Polars / pandas hand-off; CLI REPL; config loader.
+- REST API server (`bdata_analysis.server`): API-key authentication with roles
+  (read/write/admin), concurrent requests over a single-owner engine executor,
+  and a persisted server-side query log exposed at `/api/metrics`.
 - Guarded writes (`UPDATE`/`DELETE`/`INSERT`/`ALTER`) behind a read-only switch.
 - Saved views; cross-source advanced search (casts every column to text).
 - `Project` library — group several databases (auto-discovering their tables),

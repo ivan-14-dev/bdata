@@ -251,6 +251,36 @@ d'un projet à l'autre : charger un projet reconnecte ses bases. Avec un
 `token`, ouvrez le dashboard via `http://127.0.0.1:8000/?token=…` (il est
 aussi accepté dans l'en-tête `X-BDATA-Token`).
 
+## Serveur API
+
+Un serveur HTTP déployable devant le moteur, avec **authentification par clé
+API et rôles** (`read` < `write` < `admin`) et un **journal de requêtes
+persisté côté serveur**. Le moteur étant mono-propriétaire, les requêtes sont
+servies en concurrence pendant que tous les accès au moteur sont sérialisés
+sur un thread exécuteur.
+
+```python
+from bdata_analysis.server import serve_api
+
+def setup(eng):
+    eng.add_sqlite("rh", "rh.db"); eng.load("rh", "clients")
+
+httpd = serve_api(port=8900, setup=setup, keys={"ma-cle": "admin"})
+httpd.serve_forever()
+```
+
+La clé passe dans l'en-tête `X-API-Key`. Les clés viennent de l'argument
+`keys`, de la variable `BDATA_API_KEYS` (`cle:role,cle:role`), ou une clé admin
+est générée et affichée au démarrage. Lancement en ligne de commande :
+`python -m bdata_analysis.server --config engine.json`.
+
+Points d'entrée : `GET /api/health · /api/catalog · /api/metrics ·
+/api/projects` ; `POST /api/query · /api/search · /api/sources/add ·
+/api/sources/remove · /api/views/create · /api/rows/{insert,update,delete} ·
+/api/columns/{add,drop} · /api/projects/{save,load}`. Les rôles : `read` lit,
+`write` écrit (lignes, colonnes, vues, sources, projets), `admin` gère tout
+(retrait de source inclus).
+
 ## Explorateur visuel
 
 `web/explorer.html` est un graphe interactif des sources, tables et

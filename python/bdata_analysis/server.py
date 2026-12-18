@@ -1,0 +1,338 @@
+"""BDATA REST API server.
+
+A deployable HTTP API in front of the federation engine, with **API-key
+authentication and roles** and a **persisted, server-side query log**.
+
+The engine is single-owner (PyO3), so every engine operation is serialized
+through one `EngineExecutor` thread, while the HTTP server handles requests
+concurrently (`ThreadingHTTPServer`). This gives a safe concurrent server
+without touching the engine from several threads.
+
+Roles (least to most): ``read`` < ``write`` < ``admin``. A request carries its
+key in the ``X-API-Key`` header. Keys come from (in order) the ``keys`` argument,
+the ``BDATA_API_KEYS`` env var (``key:role,key:role``), or a freshly generated
+admin key (printed once at startup, for development).
+
+    from bdata_analysis.server import serve_api
+
+    def setup(eng):
+        eng.add_sqlite("rh", "rh.db")
+        eng.load("rh", "clients")
+
+    httpd = serve_api(port=8900, setup=setup, keys={"secret": "admin"})
+    httpd.serve_forever()
+"""
+import json
+import os
+import queue
+import secrets
+import sqlite3
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlparse
+
+from . import (
+    _add_source, _alter_add_column, _alter_drop_column, _delete_row, _health,
+    _insert_row, _list_projects, _load_project, _save_project, _search,
+    _update_cell, catalog,
+)
+
+ROLES = {"read": 0, "write": 1, "admin": 2}
+
+
+class EngineExecutor:
+    """Owns a `bdata.Engine` on a single thread; runs submitted callables on it."""
+
+    def __init__(self, setup=None):
+        self._q = queue.Queue()
+        self._ready = threading.Event()
+        self._err = None
+        self._thread = threading.Thread(target=self._loop, args=(setup,), daemon=True)
+        self._thread.start()
+        self._ready.wait()
+        if self._err:
+            raise self._err
+
+    def _loop(self, setup):
+        import bdata
+        try:
+            engine = bdata.Engine()
+            if setup:
+                setup(engine)
+        except Exception as exc:  # pragma: no cover - startup failure
+            self._err = exc
+            self._ready.set()
+            return
+        self._ready.set()
+        while True:
+            item = self._q.get()
+            if item is None:
+                return
+            fn, box = item
+            try:
+                box["result"] = fn(engine)
+            except Exception as exc:
+                box["error"] = exc
+            box["event"].set()
+
+    def run(self, fn):
+        box = {"event": threading.Event()}
+        self._q.put((fn, box))
+        box["event"].wait()
+        if "error" in box:
+            raise box["error"]
+        return box["result"]
+
+    def close(self):
+        self._q.put(None)
+
+
+class MetaStore:
+    """Persisted server-side query log + aggregate metrics (SQLite)."""
+
+    def __init__(self, path):
+        self._path = path
+        self._lock = threading.Lock()
+        with sqlite3.connect(self._path) as c:
+            c.execute(
+                "CREATE TABLE IF NOT EXISTS query_log("
+                "ts REAL, sql TEXT, ms REAL, rows INTEGER, ok INTEGER, role TEXT)"
+            )
+
+    def log(self, sql, ms, rows, ok, role):
+        with self._lock, sqlite3.connect(self._path) as c:
+            c.execute(
+                "INSERT INTO query_log VALUES(?,?,?,?,?,?)",
+                (time.time(), (sql or "")[:1000], ms, rows, 1 if ok else 0, role),
+            )
+
+    def metrics(self):
+        with self._lock, sqlite3.connect(self._path) as c:
+            n, avg, mx, fails = c.execute(
+                "SELECT COUNT(*), AVG(ms), MAX(ms), "
+                "SUM(CASE WHEN ok=0 THEN 1 ELSE 0 END) FROM query_log"
+            ).fetchone()
+            recent = c.execute(
+                "SELECT ts, sql, ms, rows, ok, role FROM query_log "
+                "ORDER BY ts DESC LIMIT 50"
+            ).fetchall()
+        return {
+            "count": n or 0, "avg_ms": round(avg or 0, 2),
+            "max_ms": round(mx or 0, 2), "failures": fails or 0,
+            "recent": [
+                {"ts": r[0], "sql": r[1], "ms": r[2], "rows": r[3],
+                 "ok": bool(r[4]), "role": r[5]} for r in recent
+            ],
+        }
+
+
+def _load_keys(keys):
+    """Resolve the {key: role} map from arg or env; else make an admin key."""
+    if keys:
+        resolved = dict(keys)
+    elif os.environ.get("BDATA_API_KEYS"):
+        resolved = {}
+        for pair in os.environ["BDATA_API_KEYS"].split(","):
+            k, _, role = pair.partition(":")
+            if k.strip():
+                resolved[k.strip()] = (role.strip() or "read")
+    else:
+        key = secrets.token_urlsafe(24)
+        print(f"[bdata-api] no keys configured — generated admin key: {key}")
+        resolved = {key: "admin"}
+    for role in resolved.values():
+        if role not in ROLES:
+            raise ValueError(f"unknown role {role!r} (use read/write/admin)")
+    return resolved
+
+
+# (method, path) -> (min_role, handler_name)
+ROUTES = {
+    ("GET", "/api/health"): ("read", "health"),
+    ("GET", "/api/catalog"): ("read", "catalog"),
+    ("GET", "/api/metrics"): ("read", "metrics"),
+    ("GET", "/api/projects"): ("read", "projects_list"),
+    ("POST", "/api/query"): ("read", "query"),
+    ("POST", "/api/search"): ("read", "search"),
+    ("POST", "/api/projects/save"): ("write", "projects_save"),
+    ("POST", "/api/projects/load"): ("write", "projects_load"),
+    ("POST", "/api/sources/add"): ("write", "sources_add"),
+    ("POST", "/api/sources/remove"): ("admin", "sources_remove"),
+    ("POST", "/api/views/create"): ("write", "views_create"),
+    ("POST", "/api/rows/insert"): ("write", "rows_insert"),
+    ("POST", "/api/rows/update"): ("write", "rows_update"),
+    ("POST", "/api/rows/delete"): ("write", "rows_delete"),
+    ("POST", "/api/columns/add"): ("write", "columns_add"),
+    ("POST", "/api/columns/drop"): ("write", "columns_drop"),
+}
+
+
+def serve_api(port=8900, host="127.0.0.1", keys=None, setup=None,
+              meta_path="bdata_meta.db", projects_dir="projects"):
+    """Build the API server. Call `.serve_forever()` to run it.
+
+    `setup(engine)` configures the engine on its own thread at startup.
+    Returns a `ThreadingHTTPServer`; close with `.shutdown()` /
+    `.server_close()`.
+    """
+    key_map = _load_keys(keys)
+    executor = EngineExecutor(setup)
+    meta = MetaStore(meta_path)
+
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def _send(self, code, obj):
+            body = json.dumps(obj).encode("utf-8")
+            self.send_response(code)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _role(self):
+            return key_map.get(self.headers.get("X-API-Key", ""))
+
+        def _body(self):
+            n = int(self.headers.get("Content-Length", 0))
+            return json.loads(self.rfile.read(n) or b"{}") if n else {}
+
+        def _dispatch(self, method):
+            path = urlparse(self.path).path
+            route = ROUTES.get((method, path))
+            if not route:
+                return self._send(404, {"error": "not found"})
+            min_role, name = route
+            role = self._role()
+            if role is None:
+                return self._send(401, {"error": "missing or invalid API key"})
+            if ROLES[role] < ROLES[min_role]:
+                return self._send(403, {"error": f"requires role {min_role}"})
+            try:
+                payload = self._body() if method == "POST" else {}
+                result = getattr(self, "h_" + name)(payload, role)
+                self._send(200, result)
+            except Exception as exc:
+                self._send(400, {"error": str(exc)})
+
+        def do_GET(self):
+            self._dispatch("GET")
+
+        def do_POST(self):
+            self._dispatch("POST")
+
+        # --- handlers (run engine ops through the executor) ----------------
+        def h_health(self, p, role):
+            return executor.run(lambda e: _health(e))
+
+        def h_catalog(self, p, role):
+            return executor.run(lambda e: catalog(e))
+
+        def h_metrics(self, p, role):
+            return meta.metrics()
+
+        def h_query(self, p, role):
+            sql = p.get("sql", "")
+            t0 = time.perf_counter()
+            try:
+                cols, rows = executor.run(lambda e: e.sql(sql))
+                ms = round((time.perf_counter() - t0) * 1000, 2)
+                meta.log(sql, ms, len(rows), True, role)
+                return {"columns": list(cols), "rows": rows, "ms": ms}
+            except Exception:
+                meta.log(sql, round((time.perf_counter() - t0) * 1000, 2), 0, False, role)
+                raise
+
+        def h_search(self, p, role):
+            return executor.run(lambda e: _search(e, p.get("term", ""), p.get("limit", 50)))
+
+        def h_projects_list(self, p, role):
+            return {"projects": _list_projects(projects_dir)}
+
+        def h_projects_save(self, p, role):
+            _save_project(projects_dir, p["name"], p.get("sources", []))
+            return {"ok": True, "projects": _list_projects(projects_dir)}
+
+        def h_projects_load(self, p, role):
+            return executor.run(lambda e: _load_project(e, projects_dir, p["name"]))
+
+        def h_sources_add(self, p, role):
+            executor.run(lambda e: _add_source(e, p))
+            return {"ok": True}
+
+        def h_sources_remove(self, p, role):
+            executor.run(lambda e: e.remove_source(p["alias"]))
+            return {"ok": True}
+
+        def h_views_create(self, p, role):
+            executor.run(lambda e: e.create_view(p["name"], p["sql"]))
+            return {"ok": True}
+
+        def h_rows_insert(self, p, role):
+            executor.run(lambda e: _insert_row(e, p))
+            return {"ok": True}
+
+        def h_rows_update(self, p, role):
+            executor.run(lambda e: _update_cell(e, p))
+            return {"ok": True}
+
+        def h_rows_delete(self, p, role):
+            executor.run(lambda e: _delete_row(e, p))
+            return {"ok": True}
+
+        def h_columns_add(self, p, role):
+            executor.run(lambda e: _alter_add_column(e, p))
+            return {"ok": True}
+
+        def h_columns_drop(self, p, role):
+            executor.run(lambda e: _alter_drop_column(e, p))
+            return {"ok": True}
+
+    httpd = ThreadingHTTPServer((host, port), Handler)
+    httpd.executor = executor  # keep a reference; close on shutdown if desired
+    return httpd
+
+
+def main():  # python -m bdata_analysis.server
+    import argparse
+    ap = argparse.ArgumentParser(description="BDATA REST API server")
+    ap.add_argument("--port", type=int, default=8900)
+    ap.add_argument("--host", default="127.0.0.1")
+    ap.add_argument("--config", help="JSON engine config (from_config shape) to load at startup")
+    args = ap.parse_args()
+
+    setup = None
+    if args.config:
+        import json as _json
+        cfg = _json.load(open(args.config))
+
+        def setup(engine):
+            adders = {
+                "sqlite": lambda s: engine.add_sqlite(s["alias"], s["path"]),
+                "csv": lambda s: engine.add_csv(s["alias"], s["path"]),
+                "parquet": lambda s: engine.add_parquet(s["alias"], s["path"]),
+                "json": lambda s: engine.add_json(s["alias"], s["path"]),
+                "excel": lambda s: engine.add_excel(s["alias"], s["path"]),
+                "postgres": lambda s: engine.add_postgres(s["alias"], s["conninfo"]),
+                "redis": lambda s: engine.add_redis(s["alias"], s["url"]),
+                "mongo": lambda s: engine.add_mongo(s["alias"], s["uri"], s["db"]),
+                "elastic": lambda s: engine.add_elastic(s["alias"], s["base_url"]),
+            }
+            for s in cfg.get("sources", []):
+                adders[s["type"]](s)
+            for alias, tables in engine.sources():
+                for table in tables:
+                    engine.load(alias, table)
+
+    httpd = serve_api(port=args.port, host=args.host, setup=setup)
+    print(f"[bdata-api] listening on http://{args.host}:{args.port}")
+    try:
+        httpd.serve_forever()
+    except KeyboardInterrupt:
+        httpd.shutdown()
+
+
+if __name__ == "__main__":
+    main()

@@ -74,11 +74,11 @@ BDATA is layered by responsibility. Items marked _(planned)_ are on the
 
 ```
 ┌───────────────────────── Interfaces & Applications ─────────────────────────┐
-│   Dashboard   ·   CLI   ·   Python SDK   ·   REST API (planned)              │
+│   Dashboard   ·   CLI   ·   Python SDK   ·   REST API                        │
 └───────────────────────────────────┬──────────────────────────────────────────┘
 ┌───────────────────────── Application & Service Layer ───────────────────────┐
-│   Projects   ·   Configuration   ·   Query management   ·   Token auth       │
-│   (RBAC, secrets, audit logs — planned)                                      │
+│   Projects · Configuration · Query management · API keys & roles · Query log │
+│   (full RBAC, secret management, audit logs — planned)                       │
 └───────────────────────────────────┬──────────────────────────────────────────┘
 ┌──────────────────────────── BDATA Federation Engine ────────────────────────┐
 │   SQL parser · Query planner · Optimizer · Execution      (Apache DataFusion)│
@@ -195,6 +195,36 @@ timings).
 ```bash
 cargo run -p bdata-core --bin bdata     # interactive REPL
 ```
+
+## API server
+
+A deployable HTTP API in front of the engine, with **API-key authentication
+and roles** (`read` < `write` < `admin`) and a **persisted, server-side query
+log**. The engine is single-owner, so requests are served concurrently
+(`ThreadingHTTPServer`) while all engine access is serialized through one
+executor thread.
+
+```python
+from bdata_analysis.server import serve_api
+
+def setup(eng):
+    eng.add_sqlite("rh", "rh.db"); eng.load("rh", "clients")
+
+httpd = serve_api(port=8900, setup=setup, keys={"secret-key": "admin"})
+httpd.serve_forever()
+```
+
+```bash
+curl -s -X POST http://127.0.0.1:8900/api/query \
+     -H "X-API-Key: secret-key" -H "Content-Type: application/json" \
+     -d '{"sql":"SELECT * FROM rh_clients LIMIT 5"}'
+```
+
+Endpoints: `GET /api/health · /api/catalog · /api/metrics · /api/projects`,
+`POST /api/query · /api/search · /api/sources/add · /api/sources/remove ·
+/api/views/create · /api/rows/{insert,update,delete} · /api/columns/{add,drop}
+· /api/projects/{save,load}`. Keys also load from `BDATA_API_KEYS`
+(`key:role,…`); run with `python -m bdata_analysis.server --config engine.json`.
 
 ## Performance
 

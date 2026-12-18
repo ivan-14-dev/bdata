@@ -18,6 +18,9 @@ roughly by priority.
   database health, SQL editor (snippets, shortcuts), charts, schema graph,
   observability (query log + timings).
 - CLI REPL; config loader; token auth on the dashboard server.
+- **REST API server** with API-key authentication and roles
+  (`read`/`write`/`admin`), concurrent request handling over a single-owner
+  engine, and a persisted server-side query log + metrics.
 - CI: Rust + Python tests, gated MongoDB/Elasticsearch integration job,
   multi-platform wheel release workflow.
 
@@ -26,8 +29,9 @@ roughly by priority.
 - **Unified Data Catalog** — a central, browsable catalog of sources, tables,
   columns, types and inferred relations across all connectors. (The dashboard
   and `catalog()` are the seed of this.)
-- **Advanced security** — users, roles & permissions (RBAC), secret
-  management, audit logs, per-project isolation.
+- **Advanced security** — the API has API-key roles already; still to come:
+  per-user accounts, fine-grained RBAC, secret management, audit logs and
+  per-project isolation.
 - **Query observability** — latency, memory, error rates and per-source
   statistics, beyond the current query log.
 - **Reproducible benchmarks** — a `benchmarks/` suite with documented
@@ -43,7 +47,6 @@ roughly by priority.
   plan (commercial edition).
 - **Plugin connector SDK** — let third parties build and register their own
   connectors.
-- **REST API** — expose federated queries and the catalog over HTTP.
 - **Richer types** — native Decimal (precision/scale), UUID, JSON/JSONB,
   arrays.
 
