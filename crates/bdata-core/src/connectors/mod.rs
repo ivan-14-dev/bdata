@@ -14,6 +14,8 @@ pub mod oracle;
 pub mod snowflake;
 pub mod bigquery;
 pub mod kafka;
+pub mod sqlserver;
+pub mod cassandra;
 
 use anyhow::Result;
 use datafusion::arrow::datatypes::SchemaRef;

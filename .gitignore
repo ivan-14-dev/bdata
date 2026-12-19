@@ -31,3 +31,7 @@ htmlcov/
 *.sqlite3
 .env
 *.secret
+
+# Node / build artifacts
+node_modules/
+python/bdata.so

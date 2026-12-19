@@ -26,11 +26,15 @@ serde = { version = "1", features = ["derive"] }
 serde_json = "1.0.157"
 tokio = { version = "1.54.2", features = ["rt-multi-thread", "sync"] }
 tokio-stream = "0.1.19"
+tokio-util = { version = "0.7", features = ["compat"] }
 reqwest = { version = "0.12", features = ["blocking", "json", "rustls-tls"] }
 oracle = "0.6"
 snowflake-connector-rs = "0.1"
 google-cloud-bigquery = "0.21.0"
 google-cloud-auth = "1.20"
 rdkafka = "0.14"
+tds-driver = "0.2"
+scylla = "1.10.0"
+futures-util = "0.3"
 [dev-dependencies]
 tempfile = "3.27.0"

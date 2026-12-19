@@ -924,6 +924,8 @@ def main():  # python -m bdata_analysis.server
                 "snowflake": lambda s: engine.add_snowflake(s["alias"], s["conninfo"]),
                 "bigquery": lambda s: engine.add_bigquery(s["alias"], s["conninfo"]),
                 "kafka": lambda s: engine.add_kafka(s["alias"], s["conninfo"]),
+                "sqlserver": lambda s: engine.add_sqlserver(s["alias"], s["conninfo"]),
+                "cassandra": lambda s: engine.add_cassandra(s["alias"], s["conninfo"]),
             }
             for s in cfg.get("sources", []):
                 adders[s["type"]](s)

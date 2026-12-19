@@ -94,6 +94,8 @@ def from_config(path: str):
         "snowflake": lambda s: eng.add_snowflake(s["alias"], s["conninfo"]),
         "bigquery": lambda s: eng.add_bigquery(s["alias"], s["conninfo"]),
         "kafka": lambda s: eng.add_kafka(s["alias"], s["conninfo"]),
+        "sqlserver": lambda s: eng.add_sqlserver(s["alias"], s["conninfo"]),
+        "cassandra": lambda s: eng.add_cassandra(s["alias"], s["conninfo"]),
         "rest": lambda s: eng.add_rest(s["alias"], s["base_url"], json.dumps(s.get("resources", [])), s.get("token")),
         "graphql": lambda s: eng.add_graphql(s["alias"], s["url"], s.get("query", ""), s.get("root_path", ""), s.get("token"), json.dumps(s.get("variables", {}))),
     }
@@ -177,8 +179,38 @@ def serve_dashboard(engine, html_path: str, port: int = 8000,
     import socketserver
     from urllib.parse import urlparse, parse_qs
 
+    import os
+
     with open(html_path, "rb") as f:
         html = f.read()
+
+    def _rdist():
+        env = os.environ.get("BDATA_REACT_DIST")
+        if env:
+            return env if os.path.isdir(env) else None
+        try:
+            repo = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        except Exception:
+            repo = None
+        cand = os.path.join(repo, "web", "react", "dist") if repo else None
+        return cand if cand and os.path.isdir(cand) else None
+
+    def _mime(path):
+        ext = path.rsplit(".", 1)[-1].lower() if "." in path else ""
+        return {
+            "html": "text/html; charset=utf-8",
+            "js": "text/javascript; charset=utf-8",
+            "mjs": "text/javascript; charset=utf-8",
+            "css": "text/css; charset=utf-8",
+            "json": "application/json",
+            "svg": "image/svg+xml",
+            "png": "image/png",
+            "ico": "image/x-icon",
+            "woff": "font/woff",
+            "woff2": "font/woff2",
+            "ttf": "font/ttf",
+            "map": "application/json",
+        }.get(ext, "application/octet-stream")
 
     class Handler(http.server.BaseHTTPRequestHandler):
         def log_message(self, *a):
@@ -201,11 +233,43 @@ def serve_dashboard(engine, html_path: str, port: int = 8000,
             self.end_headers()
             self.wfile.write(body)
 
+        def _try_static(self, path):
+            dist = _rdist()
+            if not dist:
+                return False
+            rel = path.lstrip("/")
+            if rel == "" or rel.startswith(("api/", "catalog.json", "projects.json", "health.json")):
+                return False
+            full = os.path.realpath(os.path.join(dist, rel))
+            dist_real = os.path.realpath(dist)
+            if full != dist_real and not full.startswith(dist_real + os.sep):
+                return False
+            if not os.path.isfile(full):
+                return False
+            with open(full, "rb") as f:
+                body = f.read()
+            self._send(200, body, _mime(full))
+            return True
+
+        def _index_html(self):
+            dist = _rdist()
+            if dist:
+                p = os.path.join(dist, "index.html")
+                if os.path.isfile(p):
+                    with open(p, "rb") as f:
+                        return f.read()
+            return html
+
         def do_GET(self):
+            path = self.path.split("?")[0]
+            # Static assets from the React build are public (no auth).
+            if self._try_static(path):
+                return
             if not self._authed():
                 return
-            path = self.path.split("?")[0]
             if path in ("/", "/index.html", "/dashboard.html"):
+                self._send(200, self._index_html(), "text/html; charset=utf-8")
+            elif path == "/vanilla.html":
                 self._send(200, html, "text/html; charset=utf-8")
             elif path == "/catalog.json":
                 body = json.dumps(catalog(engine)).encode("utf-8")
@@ -332,6 +396,10 @@ def _add_source(engine, p):
         engine.add_bigquery(alias, p["conninfo"])
     elif t == "kafka":
         engine.add_kafka(alias, p["conninfo"])
+    elif t == "sqlserver":
+        engine.add_sqlserver(alias, p["conninfo"])
+    elif t == "cassandra":
+        engine.add_cassandra(alias, p["conninfo"])
     elif t == "rest":
         engine.add_rest(alias, p["base_url"], json.dumps(p.get("resources", [])), p.get("token"))
     elif t == "graphql":
@@ -1370,6 +1438,8 @@ _SPEC = {
     "snowflake":("conninfo",),
     "bigquery": ("conninfo",),
     "kafka":    ("conninfo",),
+    "sqlserver":("conninfo",),
+    "cassandra":("conninfo",),
 }
 _FILE_TYPES = {"csv", "parquet", "json", "excel"}
 
@@ -1433,6 +1503,8 @@ class Project:
     def snowflake(self, alias, conninfo, tables=None):return self.add(alias, "snowflake", tables, conninfo=conninfo)
     def bigquery(self, alias, conninfo, tables=None): return self.add(alias, "bigquery", tables, conninfo=conninfo)
     def kafka(self, alias, conninfo, tables=None):    return self.add(alias, "kafka", tables, conninfo=conninfo)
+    def sqlserver(self, alias, conninfo, tables=None):return self.add(alias, "sqlserver", tables, conninfo=conninfo)
+    def cassandra(self, alias, conninfo, tables=None):return self.add(alias, "cassandra", tables, conninfo=conninfo)
     def rest(self, alias, base_url, tables=None, resources=None, token=None):
         return self.add(alias, "rest", tables, base_url=base_url, resources=resources or [], token=token)
     def graphql(self, alias, url, query, tables=None, root_path="", token=None, variables=None):
@@ -1461,6 +1533,8 @@ class Project:
             elif t == "snowflake":eng.add_snowflake(s["alias"], s["conninfo"])
             elif t == "bigquery": eng.add_bigquery(s["alias"], s["conninfo"])
             elif t == "kafka":    eng.add_kafka(s["alias"], s["conninfo"])
+            elif t == "sqlserver":eng.add_sqlserver(s["alias"], s["conninfo"])
+            elif t == "cassandra":eng.add_cassandra(s["alias"], s["conninfo"])
             elif t == "rest":     eng.add_rest(s["alias"], s["base_url"], json.dumps(s.get("resources", [])), s.get("token"))
             elif t == "graphql":  eng.add_graphql(s["alias"], s["url"], s.get("query", ""), s.get("root_path", ""), s.get("token"), json.dumps(s.get("variables", {})))
             elif t == "csv":      s["tables"] = [eng.add_csv(s["alias"], s["path"])]

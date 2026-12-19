@@ -5,10 +5,10 @@
 //! lifting stays in `bdata-core`.
 
 use bdata_core::{
-    BigQueryConnector, DuckDBConnector, ElasticConnector, FederationEngine, FileConnector,
+    BigQueryConnector, CassandraConnector, DuckDBConnector, ElasticConnector, FederationEngine, FileConnector,
     GraphQLConnector, KafkaConnector, MysqlConnector, MongoConnector, OracleConnector,
     PostgresConnector, RedisConnector, RestConnector, RestResource, SnowflakeConnector,
-    SqliteConnector,
+    SqliteConnector, SqlServerConnector,
 };
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
@@ -115,6 +115,25 @@ impl Engine {
     /// Columns: key, value, timestamp, partition, offset.
     fn add_kafka(&mut self, alias: String, conninfo: String) -> PyResult<()> {
         let conn = KafkaConnector::open(&conninfo).map_err(e2p)?;
+        self.inner.add_source(&alias, Box::new(conn));
+        Ok(())
+    }
+
+    /// Register a SQL Server / Azure SQL source from a connection string.
+    ///
+    /// "host=...,port=1433,database=...,user=...,password=..." or
+    /// "server=host,port/database user=... password=...".
+    fn add_sqlserver(&mut self, alias: String, conninfo: String) -> PyResult<()> {
+        let conn = SqlServerConnector::open(&conninfo).map_err(e2p)?;
+        self.inner.add_source(&alias, Box::new(conn));
+        Ok(())
+    }
+
+    /// Register a Cassandra / ScyllaDB source from a connection string.
+    ///
+    /// "contact_points=host1,host2,port=9042,keyspace=app,user=...,password=...".
+    fn add_cassandra(&mut self, alias: String, conninfo: String) -> PyResult<()> {
+        let conn = CassandraConnector::open(&conninfo).map_err(e2p)?;
         self.inner.add_source(&alias, Box::new(conn));
         Ok(())
     }
