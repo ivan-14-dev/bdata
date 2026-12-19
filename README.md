@@ -303,7 +303,8 @@ See [SECURITY.md](SECURITY.md) for how to report a vulnerability.
 
 Product vision (the universal data platform BDATA aims to be, with each
 capability marked shipped / partial / planned) in
-[`docs/vision.md`](docs/vision.md). Full usage guide — every connector,
+[`docs/vision.md`](docs/vision.md), and the phased implementation plan in
+[`docs/planning.md`](docs/planning.md). Full usage guide — every connector,
 federation, pushdown, writes, views, config, CLI, dashboard, and how to extend
 BDATA — in [`docs/guide.md`](docs/guide.md). Roadmap in [ROADMAP.md](ROADMAP.md);
 changes in [CHANGELOG.md](CHANGELOG.md).
