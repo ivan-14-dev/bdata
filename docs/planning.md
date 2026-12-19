@@ -81,6 +81,60 @@ cadrer séparément du modèle requête-à-la-demande actuel.
 
 ---
 
+## Phase 6 — BDATA Trust Layer (signature différenciante)
+
+> Au-delà de la connexion des sources, BDATA devient une **carte intelligente et
+> vérifiable** des données : il explique comment elles sont reliées, vérifie leur
+> cohérence, montre leur origine, et permet de les analyser sans perdre le lien
+> avec les sources. C'est le positionnement « **Supabase universel des données,
+> avec compréhension, traçabilité et vérification intégrées** ».
+
+Cette phase arrive **après** les fondations dont elle dépend (catalogue,
+qualité, relations, lineage, pipelines, extraction documents). Les 4 premières
+sont la priorité recommandée ; elles forment, réunies, le *Trust Layer*.
+
+| Lot | Périmètre | Effort | Dépend de | Valid. |
+|---|---|---|---|---|
+| **1. Graphe universel + relations explicables** | Graphe reliant entités (clients, commandes, factures, documents…) à travers les sources ; exploration depuis n'importe quel nœud | L | relations inférées ✅, rapprochement auto (Ph.2/4), sémantique (Ph.4) | 🟢 |
+| **2. Provenance complète (« passeport » de la donnée)** | Remonter chaque valeur jusqu'à sa source + transformations appliquées + usages (vues, graphiques) | L | lineage ✅ (étendu au niveau valeur), pipelines ✅ | 🟢 |
+| **3. Détection des contradictions** | Repérer les valeurs en conflit entre sources (adresse, montant, statut…), source prioritaire, résolution assistée | L | rapprochement auto, qualité (Ph.1) | 🟢 |
+| **4. Mode simulation (what-if)** | Espace temporaire : appliquer une transformation (ex. +5 % prix), comparer aux données réelles, sans toucher aux sources | L | pipelines ✅ | 🟢 |
+| **5. Jointures expliquées & justifiées** | Pour chaque relation : % correspondances, unicité, collisions, cohérence dans le temps, score de confiance | M | relations ✅, qualité (Ph.1) | 🟢 |
+| **6. Bouton « Pourquoi ce résultat ? »** | Explication en langage clair : sources utilisées, lignes exclues et pourquoi, conversions, jointures, hypothèses | M | plan d'exécution (Ph.3), lineage ✅ | 🟢 |
+| **7. Moteur de rapprochement automatique** | Proposer que `customer_id`/`client_id`/`id_client` sont le même concept (avec confiance, risques, non-correspondances) ; **jamais de fusion sans validation** | L | qualité (Ph.1), sémantique (Ph.4) | 🟢 |
+| **8. Données comme contrats vérifiables** | Règles métier par source (facture = id + client + date + montant>0 + devise valide) vérifiées à chaque import ; score qualité (complétude/exactitude/fraîcheur/cohérence) | M | qualité (Ph.1), import (Ph.2) | 🟢 |
+| **9. Données vivantes (3 états)** | Original → nettoyé → interprété (enrichi par relations/extraction), avec retour toujours possible à la source | L | extraction documents (Ph.4), pipelines ✅ | 🟢 |
+| **10. Time Travel universel** | Reconstituer l'état des données à une date (versions de fichiers/tables, anciennes valeurs, graphiques d'alors) | XL | versioning des données (nouveau), snapshots catalogue ✅ | 🟡 |
+| **11. Data Room sécurisé** | Analyse contrôlée : pas de copie définitive, masquage de colonnes sensibles, anonymisation, export limité, tout tracé | L | RBAC ✅, UI membres (Ph.3), masquage (nouveau) | 🟢 |
+| **12. Mode offline & portable** | Fonctionnement 100 % local, Docker, secrets locaux, synchronisation différée | M | — (indépendant) | 🟡 (docker) |
+| **13. Langage naturel contrôlé** | Question en français → sources + relation + requête générée **visible et modifiable** (jamais de boîte noire) | L | couche IA (bdata-ee) | 🔴 (modèle LLM) |
+
+### Où les ajouter (placement vérifié)
+
+Certaines briques **étendent des phases antérieures** plutôt que d'attendre la
+Phase 6 — à faire au passage :
+
+- **Jointures expliquées (5)** et **contrats/qualité (8)** → étendent la
+  **qualité des données (Phase 1)** et les relations du catalogue.
+- **Rapprochement automatique (7)** → s'appuie sur les stats (Phase 1) et la
+  **sémantique (Phase 4)** ; c'est le socle du **graphe (1)** et des
+  **contradictions (3)**, donc à livrer juste avant eux.
+- **Provenance (2)** et **« Pourquoi ce résultat ? » (6)** → prolongent le
+  **lineage** (déjà ✅ au niveau vue) et le **plan d'exécution (Phase 3)**.
+- **Données vivantes (9)** → dépend de l'**extraction documents (Phase 4)**.
+- **Mode offline/Docker (12)** → **indépendant**, peut être avancé dès la Phase 1
+  (packaging) sans rien attendre.
+- **Data Room (11)** → se greffe sur le **RBAC** ✅ et l'**UI membres (Phase 3)**,
+  plus un nouveau module de masquage/anonymisation.
+- **Time Travel (10)** → le plus lourd : nécessite un **versioning des données**
+  (pas seulement des snapshots de catalogue) ; à planifier en dernier.
+- **Langage naturel (13)** → dépend de la **couche IA** de `bdata-ee` ; hors
+  open core, non validable sans modèle.
+
+Les quatre lots **1–4** réunis constituent la signature **BDATA Trust Layer**
+(graphe + provenance + contradictions + simulation), à privilégier pour
+l'identité du produit.
+
 ## Ordre recommandé et jalons
 
 1. **Jalon « sources + socle »** (Phase 1 + connecteur REST de Phase 2) :
@@ -93,6 +147,15 @@ cadrer séparément du modèle requête-à-la-demande actuel.
    Excel Modifier, médias. → croisement document ↔ base.
 4. **Jalon « sémantique + temps réel »** (reste de Phase 4 + Phase 5) : couche
    sémantique, Kafka/webhooks. → nécessite infra/modèles externes.
+5. **Jalon « Trust Layer »** (Phase 6) : la signature différenciante — graphe
+   universel, provenance, détection des contradictions, simulation, puis les
+   compléments (rapprochement auto, jointures expliquées, contrats, données
+   vivantes, Data Room, Time Travel, langage naturel).
+
+**Briques repositionnables** (à avancer sans attendre leur jalon, car peu ou pas
+dépendantes) : le **mode offline/Docker** (Phase 6-12) peut se faire dès le
+Jalon 1 ; les **jointures expliquées** et **contrats/qualité** (Phase 6-5/8)
+sont de petites extensions de la qualité des données du Jalon 1.
 
 ## Principe de validation (maintenu pour chaque lot)
 
