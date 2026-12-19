@@ -13,7 +13,7 @@ use std::collections::BTreeSet;
 
 use anyhow::Result;
 use datafusion::arrow::record_batch::RecordBatch;
-use mongodb::bson::{doc, Bson, Document};
+use mongodb::bson::{Bson, Document};
 use mongodb::sync::Client;
 
 use super::Connector;
@@ -73,20 +73,32 @@ impl Connector for MongoConnector {
         self.scan_opts(table, None, &[], None)
     }
 
-    /// Only `limit` is pushed to MongoDB (`.limit(n)`); projection and
-    /// filters are left to DataFusion (the engine re-applies them), so
-    /// correctness never depends on this. Filter pushdown would need a
-    /// SQL-fragment → BSON translator (roadmap).
+    /// Pushes `limit` (`.limit(n)`) and exact equality predicates into
+    /// MongoDB; projection and non-equality predicates are left to
+    /// DataFusion. Filters are Inexact (re-applied by the engine), so
+    /// pushdown is purely an optimization and can never drop a matching row.
     fn scan_opts(
         &self,
         table: &str,
         _projection: Option<&[String]>,
-        _filters: &[String],
+        filters: &[String],
         limit: Option<usize>,
     ) -> Result<RecordBatch> {
         let client = self.client()?;
         let coll = client.database(&self.db).collection::<Document>(table);
-        let mut find = coll.find(doc! {});
+        // Push only exact equality predicates (`"col" = <literal>`). Anything
+        // else is left to DataFusion, which re-applies every filter (they are
+        // reported Inexact), so a pushed filter can only ever return a superset
+        // — never dropping a matching row.
+        let mut query = Document::new();
+        for f in filters {
+            if let Some((col, val)) = parse_equality(f) {
+                if !query.contains_key(&col) {
+                    query.insert(col, val);
+                }
+            }
+        }
+        let mut find = coll.find(query);
         if let Some(n) = limit {
             find = find.limit(n as i64);
         }
@@ -129,5 +141,52 @@ impl Connector for MongoConnector {
             }
         }
         builder.finish()
+    }
+}
+
+/// Parse a SQL equality fragment of the exact shape produced by the
+/// provider's `expr_to_sql` — `("col" = <literal>)` — into a BSON field
+/// filter. Returns None for anything that is not a plain equality on a
+/// quoted column against a string or numeric literal, so only predicates
+/// that translate exactly are ever pushed.
+fn parse_equality(fragment: &str) -> Option<(String, Bson)> {
+    let s = fragment.trim();
+    let inner = s.strip_prefix('(')?.strip_suffix(')')?;
+    let rest = inner.strip_prefix('"')?;
+    let close = rest.find('"')?;
+    let col = rest[..close].to_string();
+    let after = rest[close + 1..].trim_start();
+    // equality only: "= " but not ">=", "<=", "<>"
+    let lit = after.strip_prefix("= ")?.trim();
+    let value = if lit.len() >= 2 && lit.starts_with('\'') && lit.ends_with('\'') {
+        Bson::String(lit[1..lit.len() - 1].replace("''", "'"))
+    } else if let Ok(i) = lit.parse::<i64>() {
+        Bson::Int64(i)
+    } else if let Ok(f) = lit.parse::<f64>() {
+        Bson::Double(f)
+    } else {
+        return None;
+    };
+    Some((col, value))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_equality;
+    use mongodb::bson::Bson;
+
+    #[test]
+    fn parses_string_and_numeric_equality() {
+        assert_eq!(parse_equality("(\"ville\" = 'Douala')"),
+                   Some(("ville".to_string(), Bson::String("Douala".into()))));
+        assert_eq!(parse_equality("(\"age\" = 25)"),
+                   Some(("age".to_string(), Bson::Int64(25))));
+    }
+
+    #[test]
+    fn rejects_non_equality() {
+        assert!(parse_equality("(\"age\" >= 25)").is_none());
+        assert!(parse_equality("(\"age\" <> 25)").is_none());
+        assert!(parse_equality("(\"a\" = \"b\")").is_none()); // column=column, not a literal
     }
 }

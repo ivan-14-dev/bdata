@@ -42,9 +42,11 @@ roughly by priority.
   statistics, beyond the current query log.
 - **Reproducible benchmarks** — a `benchmarks/` suite with documented
   guarantees for scans, joins, aggregation and ordering.
-- **Write & pushdown coverage** — MongoDB and Elasticsearch now push the row
-  limit; still to come: **predicate pushdown** for them (a SQL-fragment → BSON /
-  ES query-DSL translator) and write support beyond SQLite/PostgreSQL.
+- **Write & pushdown coverage** — MongoDB pushes exact equality predicates and
+  the limit; Elasticsearch pushes the limit (predicate pushdown deliberately
+  skipped there — analyzed-text `term` matching risks missing rows). Still to
+  come: richer predicate translation (ranges/IN) for MongoDB, a safe
+  mapping-aware ES translator, and write support beyond SQLite/PostgreSQL.
 
 ## Advanced / exploratory
 

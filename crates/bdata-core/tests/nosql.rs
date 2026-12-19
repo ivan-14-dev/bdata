@@ -29,6 +29,11 @@ fn mongo_connector_reads_a_collection() {
     // limit pushdown: ask for one document
     let limited = conn.scan_opts("people", None, &[], Some(1)).expect("scan_opts limit");
     assert_eq!(limited.num_rows(), 1, "limit=1 should return a single document");
+    // equality predicate pushdown: ville = 'Douala' matches the single Awa doc
+    let filtered = conn
+        .scan_opts("people", None, &["(\"ville\" = 'Douala')".to_string()], None)
+        .expect("scan_opts equality");
+    assert_eq!(filtered.num_rows(), 1, "ville='Douala' should match one document");
 }
 
 #[test]
