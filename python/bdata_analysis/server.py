@@ -37,6 +37,7 @@ from . import (
     _insert_row, _list_projects, _load_project, _save_project, _search,
     _update_cell, catalog, column_stats,
 )
+from .pipeline import materialize_pipeline, run_pipeline
 
 ROLES = {"read": 0, "write": 1, "admin": 2}
 
@@ -291,6 +292,8 @@ ROUTES = {
     ("POST", "/api/query"): ("read", "query"),
     ("POST", "/api/search"): ("read", "search"),
     ("POST", "/api/stats"): ("read", "stats"),
+    ("POST", "/api/pipeline/run"): ("read", "pipeline_run"),
+    ("POST", "/api/pipeline/materialize"): ("write", "pipeline_materialize"),
     ("POST", "/api/projects/save"): ("write", "projects_save"),
     ("POST", "/api/projects/load"): ("write", "projects_load"),
     ("POST", "/api/sources/add"): ("write", "sources_add"),
@@ -445,6 +448,13 @@ def serve_api(port=8900, host="127.0.0.1", keys=None, setup=None,
 
         def h_stats(self, p, role):
             return executor.run(lambda e: column_stats(e, p["view"]))
+
+        def h_pipeline_run(self, p, role):
+            return executor.run(lambda e: run_pipeline(e, p["base"], p.get("steps", [])))
+
+        def h_pipeline_materialize(self, p, role):
+            return executor.run(
+                lambda e: materialize_pipeline(e, p["base"], p.get("steps", []), p["name"]))
 
         def h_projects_list(self, p, role):
             return {"projects": _list_projects(self._pdir())}

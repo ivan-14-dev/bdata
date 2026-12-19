@@ -47,8 +47,10 @@ roughly by priority.
 
 ## Advanced / exploratory
 
-- **Data transformation pipelines** — declarative cleaning, transformation and
-  synchronization between sources.
+- **Data transformation pipelines** — shipped: declarative `Pipeline` (filter,
+  select, rename, cast, compute, aggregate, sort, limit, join) that compiles to
+  SQL and runs / materializes / exports (`/api/pipeline/*`). Still to come:
+  scheduled runs and incremental synchronization between sources.
 - **AI query assistant** — natural language → SQL with an explained execution
   plan (commercial edition).
 - **Plugin connector SDK** — let third parties build and register their own

@@ -29,6 +29,10 @@ follow [Semantic Versioning](https://semver.org/) once it reaches 1.0.
   the roadmap.
 - Per-column statistics: `column_stats(engine, view)` (row total, nulls,
   distinct, in one scan) and the API endpoint `POST /api/stats`.
+- Transformation **pipelines**: a declarative `Pipeline` (filter, select,
+  rename, cast, compute, aggregate, sort, limit, join) that compiles to one SQL
+  query and can run, materialize a view, or export; API `POST /api/pipeline/run`
+  and `/api/pipeline/materialize`.
 - Native **Decimal** type: Arrow `Decimal128` (fixed scale 10); PostgreSQL
   `numeric` now maps to it (precise, no float drift). Covered by a new gated
   PostgreSQL integration CI job and a `rowset` unit test.

@@ -92,6 +92,18 @@ def test_lineage_and_snapshot_history(api):
     assert st == 200 and len(snaps["snapshots"]) >= 2
 
 
+def test_pipeline_endpoints(api):
+    steps = [{"op": "filter", "predicate": "id >= 1"},
+             {"op": "aggregate", "group_by": [], "aggs": [{"expr": "COUNT(*)", "as": "n"}]}]
+    st, j = _call(api, "POST", "/api/pipeline/run", {"base": "rh_clients", "steps": steps}, "R")
+    assert st == 200 and j["rows"] == [["2"]]
+    # materialize is a write
+    assert _call(api, "POST", "/api/pipeline/materialize",
+                 {"base": "rh_clients", "steps": steps, "name": "cnt"}, "R")[0] == 403
+    assert _call(api, "POST", "/api/pipeline/materialize",
+                 {"base": "rh_clients", "steps": steps, "name": "cnt"}, "A")[0] == 200
+
+
 def test_stats_endpoint(api):
     st, j = _call(api, "POST", "/api/stats", {"view": "rh_clients"}, "R")
     assert st == 200 and j["rows"] == 2

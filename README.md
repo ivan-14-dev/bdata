@@ -174,6 +174,27 @@ Methods: `add_sqlite(alias, path)`, `add_postgres(alias, conninfo)`,
 `add_redis(alias, url)`, `add_mongo(alias, uri, db)`,
 `add_elastic(alias, base_url)`.
 
+## Pipelines
+
+Declarative transformation pipelines compile to a single SQL query (so the
+engine runs them, joins across sources included) and can be run, turned into a
+DataFrame, materialized as a view, or exported:
+
+```python
+from bdata_analysis import Pipeline
+
+out = (Pipeline(eng, "rh_clients")
+       .filter("ville = 'Douala'")
+       .rename({"nom": "client"})
+       .aggregate(["ville"], [{"expr": "COUNT(*)", "as": "n"}])
+       .sort("n", "DESC"))
+cols, rows = out.run()
+out.to_view("clients_douala")          # or out.export("x.parquet")
+```
+
+Steps: `filter · select · rename · cast · compute · aggregate · sort · limit ·
+join`. The API exposes `POST /api/pipeline/run` and `/api/pipeline/materialize`.
+
 ## Dashboard & CLI
 
 ```python
@@ -232,7 +253,7 @@ curl -s -X POST http://127.0.0.1:8900/api/query \
 ```
 
 Endpoints: `GET /api/health · /api/catalog[?counts=1] · /api/catalog/snapshot · /api/catalog/snapshots · /api/lineage ·
-/api/metrics · /api/audit · /api/keys · /api/projects`, `POST /api/query · /api/search · /api/stats ·
+/api/metrics · /api/audit · /api/keys · /api/projects`, `POST /api/query · /api/search · /api/stats · /api/pipeline/{run,materialize} ·
 /api/catalog/snapshot · /api/sources/add · /api/sources/remove ·
 /api/views/create · /api/rows/{insert,update,delete} · /api/columns/{add,drop}
 · /api/projects/{save,load} · /api/keys/{create,revoke}`. Keys also load from `BDATA_API_KEYS`

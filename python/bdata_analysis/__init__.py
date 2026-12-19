@@ -710,3 +710,7 @@ def connect(name: str = "projet", **engine_free):
     """Start a new BDATA project. Chain `.sqlite(...)`, `.postgres(...)`,
     etc., then `.connect()`. Shorthand for `Project(name)`."""
     return Project(name)
+
+
+# Transformation pipelines (declarative, SQL-compiled)
+from .pipeline import Pipeline, run_pipeline, materialize_pipeline  # noqa: E402,F401

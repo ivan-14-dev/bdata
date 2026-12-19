@@ -110,6 +110,16 @@ def test_column_stats(shop):
     assert by["ville"]["distinct"] == 2  # Douala, Yaoundé
 
 
+def test_pipeline_compiles_and_runs(shop):
+    p = (A.Pipeline(shop, "shop_clients")
+         .filter("ville = 'Douala'")
+         .aggregate(["ville"], [{"expr": "COUNT(*)", "as": "n"}]))
+    cols, rows = p.run()
+    assert rows == [["Douala", "2"]]   # Awa, Ben
+    p.to_view("douala_count")
+    assert shop.sql("SELECT n FROM douala_count")[1] == [["2"]]
+
+
 def test_health_probe(shop):
     h = A._health(shop)
     assert h["ok"] is True
