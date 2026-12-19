@@ -29,6 +29,9 @@ follow [Semantic Versioning](https://semver.org/) once it reaches 1.0.
   the roadmap.
 - Per-column statistics: `column_stats(engine, view)` (row total, nulls,
   distinct, in one scan) and the API endpoint `POST /api/stats`.
+- Native **Decimal** type: Arrow `Decimal128` (fixed scale 10); PostgreSQL
+  `numeric` now maps to it (precise, no float drift). Covered by a new gated
+  PostgreSQL integration CI job and a `rowset` unit test.
 - Catalog: historical snapshots (`/api/catalog/snapshots`, fetch one by `ts`)
   and **view lineage** (`/api/lineage`) — the base tables each created view
   references.

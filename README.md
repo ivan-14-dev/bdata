@@ -53,7 +53,8 @@ edition (proprietary connectors, AI query layer) lives in a separate package.
   Redis · MongoDB · Elasticsearch (see the [capability matrix](#connectors)).
 - Automatic **schema discovery** — list a source and all its tables load.
 - Central **type mapping**: int, float, text, bool, date, timestamp, binary,
-  time → Arrow, in one file.
+  time, **decimal** → Arrow, in one file. PostgreSQL `numeric` maps to a native
+  Arrow `Decimal128` (precise, no float drift); `uuid`/`json`/`jsonb` → text.
 
 **Analysis & results**
 - Typed Arrow hand-off → Polars / pandas (dates, timestamps, numerics kept).

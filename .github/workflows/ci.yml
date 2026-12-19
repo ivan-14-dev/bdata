@@ -43,6 +43,40 @@ jobs:
       - name: Pytest (analysis layer)
         run: python -m pytest python/tests -q
 
+  postgres:
+    name: Integration (PostgreSQL)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd pg_isready --health-interval 10s
+          --health-timeout 5s --health-retries 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+      - name: Install psql
+        run: sudo apt-get update && sudo apt-get install -y postgresql-client
+      - name: Seed PostgreSQL
+        env:
+          PGPASSWORD: postgres
+        run: |
+          psql -h 127.0.0.1 -U postgres -d postgres -c \
+            "CREATE TABLE prix(id serial primary key, libelle text, montant numeric(18,4), uid uuid default gen_random_uuid(), meta jsonb);"
+          psql -h 127.0.0.1 -U postgres -d postgres -c \
+            "INSERT INTO prix(libelle, montant, meta) VALUES ('cafe', 1234.5678, '{\"bio\":true}'), ('the', 0.0001, '{}');"
+      - name: Run PostgreSQL integration tests
+        env:
+          BDATA_PG_URL: host=127.0.0.1 port=5432 user=postgres password=postgres dbname=postgres
+        run: cargo test -p bdata-core --test postgres -- --nocapture
+
   nosql:
     name: Integration (MongoDB + Elasticsearch)
     runs-on: ubuntu-latest

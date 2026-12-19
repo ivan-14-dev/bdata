@@ -16,9 +16,14 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use datafusion::arrow::array::{
-    ArrayRef, BinaryBuilder, BooleanBuilder, Date32Builder, Float64Builder, Int64Builder,
-    StringBuilder, Time64MicrosecondBuilder, TimestampMicrosecondBuilder,
+    ArrayRef, BinaryBuilder, BooleanBuilder, Date32Builder, Decimal128Builder, Float64Builder,
+    Int64Builder, StringBuilder, Time64MicrosecondBuilder, TimestampMicrosecondBuilder,
 };
+
+/// Fixed precision/scale for the logical Decimal type (Arrow Decimal128).
+/// A `Value::Decimal` holds the value already scaled by 10^DECIMAL_SCALE.
+pub const DECIMAL_PRECISION: u8 = 38;
+pub const DECIMAL_SCALE: i8 = 10;
 use datafusion::arrow::datatypes::{DataType, Field, Schema, TimeUnit};
 use datafusion::arrow::record_batch::RecordBatch;
 
@@ -38,6 +43,8 @@ pub enum Value {
     Bytes(Vec<u8>),
     /// Microseconds since midnight (Arrow Time64).
     Time(i64),
+    /// Fixed-point value, already scaled by 10^DECIMAL_SCALE (Arrow Decimal128).
+    Decimal(i128),
 }
 
 /// A logical column type. Maps to exactly one Arrow `DataType`.
@@ -51,6 +58,7 @@ pub enum LType {
     Timestamp,
     Binary,
     Time,
+    Decimal,
 }
 
 impl LType {
@@ -64,6 +72,7 @@ impl LType {
             LType::Timestamp => DataType::Timestamp(TimeUnit::Microsecond, None),
             LType::Binary => DataType::Binary,
             LType::Time => DataType::Time64(TimeUnit::Microsecond),
+            LType::Decimal => DataType::Decimal128(DECIMAL_PRECISION, DECIMAL_SCALE),
         }
     }
 }
@@ -77,6 +86,7 @@ enum ColBuilder {
     Ts(TimestampMicrosecondBuilder),
     Bin(BinaryBuilder),
     Time(Time64MicrosecondBuilder),
+    Dec(Decimal128Builder),
 }
 
 impl ColBuilder {
@@ -90,6 +100,11 @@ impl ColBuilder {
             LType::Timestamp => ColBuilder::Ts(TimestampMicrosecondBuilder::new()),
             LType::Binary => ColBuilder::Bin(BinaryBuilder::new()),
             LType::Time => ColBuilder::Time(Time64MicrosecondBuilder::new()),
+            LType::Decimal => ColBuilder::Dec(
+                Decimal128Builder::new()
+                    .with_precision_and_scale(DECIMAL_PRECISION, DECIMAL_SCALE)
+                    .expect("valid decimal precision/scale"),
+            ),
         }
     }
 
@@ -119,6 +134,7 @@ impl ColBuilder {
                 Value::Timestamp(t) => b.append_value(t.to_string()),
                 Value::Bytes(bytes) => b.append_value(String::from_utf8_lossy(&bytes)),
                 Value::Time(t) => b.append_value(t.to_string()),
+                Value::Decimal(x) => b.append_value((x as f64 / 1e10).to_string()),
                 Value::Null => b.append_null(),
             },
             ColBuilder::Bool(b) => match v {
@@ -146,6 +162,11 @@ impl ColBuilder {
                 Value::Int(x) => b.append_value(x),
                 _ => b.append_null(),
             },
+            ColBuilder::Dec(b) => match v {
+                Value::Decimal(x) => b.append_value(x),
+                Value::Int(n) => b.append_value(n as i128 * 10i128.pow(DECIMAL_SCALE as u32)),
+                _ => b.append_null(),
+            },
         }
     }
 
@@ -159,6 +180,7 @@ impl ColBuilder {
             ColBuilder::Ts(b) => Arc::new(b.finish()),
             ColBuilder::Bin(b) => Arc::new(b.finish()),
             ColBuilder::Time(b) => Arc::new(b.finish()),
+            ColBuilder::Dec(b) => Arc::new(b.finish()),
         }
     }
 }

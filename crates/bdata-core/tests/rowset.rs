@@ -37,3 +37,17 @@ fn table_builder_binary_and_time() {
     assert_eq!(batch.schema().field(0).data_type().to_string(), "Binary");
     assert!(batch.schema().field(1).data_type().to_string().starts_with("Time64"));
 }
+
+#[test]
+fn table_builder_decimal() {
+    use datafusion::arrow::array::{Array, Decimal128Array};
+    let mut tb = TableBuilder::new(&[("prix".to_string(), LType::Decimal)]);
+    // 123.45 at scale 10 => 123.45 * 1e10
+    tb.push_row([Value::Decimal(1_234_500_000_000)]);
+    tb.push_row([Value::Null]);
+    let batch = tb.finish().unwrap();
+    assert_eq!(batch.schema().field(0).data_type().to_string(), "Decimal128(38, 10)");
+    let col = batch.column(0).as_any().downcast_ref::<Decimal128Array>().unwrap();
+    assert_eq!(col.value(0), 1_234_500_000_000);
+    assert!(col.is_null(1));
+}

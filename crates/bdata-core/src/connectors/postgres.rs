@@ -7,7 +7,6 @@ use datafusion::arrow::datatypes::SchemaRef;
 use datafusion::arrow::record_batch::RecordBatch;
 use postgres::types::Type;
 use postgres::{Client, NoTls};
-use rust_decimal::prelude::ToPrimitive;
 use rust_decimal::Decimal;
 
 use super::Connector;
@@ -37,7 +36,8 @@ fn kind_of(ty: &Type) -> RK {
 fn ltype(rk: RK) -> LType {
     match rk {
         RK::I16 | RK::I32 | RK::I64 => LType::Int,
-        RK::F32 | RK::F64 | RK::Numeric => LType::Float,
+        RK::F32 | RK::F64 => LType::Float,
+        RK::Numeric => LType::Decimal,
         RK::Bool => LType::Bool,
         RK::Date => LType::Date,
         RK::Ts | RK::TsTz => LType::Timestamp,
@@ -93,7 +93,19 @@ impl PostgresConnector {
                     RK::Ts => row.try_get::<_, Option<NaiveDateTime>>(i)?.map(|dt| Value::Timestamp(dt.and_utc().timestamp_micros())).unwrap_or(Value::Null),
                     RK::TsTz => row.try_get::<_, Option<DateTime<Utc>>>(i)?.map(|dt| Value::Timestamp(dt.timestamp_micros())).unwrap_or(Value::Null),
                     RK::Numeric => match row.try_get::<_, Option<Decimal>>(i)? {
-                        Some(n) => n.to_f64().map(Value::Float).unwrap_or(Value::Null),
+                        // scale the value to a fixed 10 decimals as an i128
+                        // (Arrow Decimal128), preserving precision losslessly
+                        // up to scale 10; deeper scales are truncated.
+                        Some(n) => {
+                            let diff = crate::rowset::DECIMAL_SCALE as i32 - n.scale() as i32;
+                            let m = n.mantissa();
+                            let scaled = if diff >= 0 {
+                                m.checked_mul(10i128.pow(diff as u32))
+                            } else {
+                                Some(m / 10i128.pow((-diff) as u32))
+                            };
+                            scaled.map(Value::Decimal).unwrap_or(Value::Null)
+                        }
                         None => Value::Null,
                     },
                     RK::Time => match row.try_get::<_, Option<NaiveTime>>(i)? {
