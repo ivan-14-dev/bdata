@@ -176,4 +176,32 @@ impl FederationEngine {
             Ok::<_, anyhow::Error>(buf)
         })
     }
+
+    /// Return the DataFusion physical plan for a federated query (EXPLAIN),
+    /// as a text string. Read-only: never mutates sources.
+    pub fn explain(&self, query: &str) -> Result<String> {
+        let plan = self.rt.block_on(async {
+            let df = self.ctx.sql(query).await?;
+            let explained = df.explain(false, false)?;
+            explained.collect().await
+        })?;
+        let mut lines = Vec::new();
+        for batch in plan {
+            let schema = batch.schema();
+            let opts = FormatOptions::default();
+            let formatters: Vec<ArrayFormatter> = batch
+                .columns()
+                .iter()
+                .map(|c| ArrayFormatter::try_new(c.as_ref(), &opts))
+                .collect::<std::result::Result<_, _>>()?;
+            for r in 0..batch.num_rows() {
+                let row: Vec<String> = formatters
+                    .iter()
+                    .map(|f| f.value(r).to_string())
+                    .collect();
+                lines.push(row.join(" | "));
+            }
+        }
+        Ok(lines.join("\n"))
+    }
 }

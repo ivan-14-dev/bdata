@@ -14,16 +14,23 @@ async-trait = "0.1.92"
 calamine = "0.40.0"
 chrono = "0.4.46"
 datafusion = "56.0.0"
+duckdb = { version = "1" }
 mongodb = { version = "3.11.0", features = ["sync"] }
+mysql = "28"
 postgres = { version = "0.19.15", features = ["with-chrono-0_4", "with-uuid-1", "with-serde_json-1"] }
 uuid = "1"
 redis = "1.8.5"
 rusqlite = { version = "0.44.0", features = ["bundled"] }
 rust_decimal = { version = "1.43.0", features = ["db-postgres"] }
+serde = { version = "1", features = ["derive"] }
 serde_json = "1.0.157"
 tokio = { version = "1.54.2", features = ["rt-multi-thread", "sync"] }
 tokio-stream = "0.1.19"
-ureq = { version = "3.6.0", features = ["json"] }
-
+reqwest = { version = "0.12", features = ["blocking", "json", "rustls-tls"] }
+oracle = "0.6"
+snowflake-connector-rs = "0.1"
+google-cloud-bigquery = "0.21.0"
+google-cloud-auth = "1.20"
+rdkafka = "0.14"
 [dev-dependencies]
 tempfile = "3.27.0"

@@ -5,12 +5,16 @@
 //! lifting stays in `bdata-core`.
 
 use bdata_core::{
-    ElasticConnector, FederationEngine, FileConnector, MongoConnector, PostgresConnector,
-    RedisConnector, SqliteConnector,
+    BigQueryConnector, DuckDBConnector, ElasticConnector, FederationEngine, FileConnector,
+    GraphQLConnector, KafkaConnector, MysqlConnector, MongoConnector, OracleConnector,
+    PostgresConnector, RedisConnector, RestConnector, RestResource, SnowflakeConnector,
+    SqliteConnector,
 };
 use pyo3::exceptions::PyRuntimeError;
 use pyo3::prelude::*;
 use pyo3::types::PyBytes;
+use serde_json::Value;
+use std::collections::BTreeMap;
 
 fn e2p(e: anyhow::Error) -> PyErr {
     PyRuntimeError::new_err(e.to_string())
@@ -59,6 +63,87 @@ impl Engine {
     /// Register an Elasticsearch source (tables = indices).
     fn add_elastic(&mut self, alias: String, base_url: String) -> PyResult<()> {
         self.inner.add_source(&alias, Box::new(ElasticConnector::new(&base_url)));
+        Ok(())
+    }
+
+    /// Register a DuckDB file source.
+    fn add_duckdb(&mut self, alias: String, path: String) -> PyResult<()> {
+        let conn = DuckDBConnector::open(&path).map_err(e2p)?;
+        self.inner.add_source(&alias, Box::new(conn));
+        Ok(())
+    }
+
+    /// Register a MySQL / MariaDB source from a connection string.
+    fn add_mysql(&mut self, alias: String, conninfo: String) -> PyResult<()> {
+        let conn = MysqlConnector::open(&conninfo).map_err(e2p)?;
+        self.inner.add_source(&alias, Box::new(conn));
+        Ok(())
+    }
+
+    /// Register an Oracle source from a connection string.
+    ///
+    /// Accepted forms: "user/pass@host:port/service" or
+    /// "user=...,password=...,connect_string=...".
+    fn add_oracle(&mut self, alias: String, conninfo: String) -> PyResult<()> {
+        let conn = OracleConnector::open(&conninfo).map_err(e2p)?;
+        self.inner.add_source(&alias, Box::new(conn));
+        Ok(())
+    }
+
+    /// Register a Snowflake source from a connection string.
+    ///
+    /// "user=...,password=...,account=...,warehouse=...,database=...,schema=...,role=...".
+    fn add_snowflake(&mut self, alias: String, conninfo: String) -> PyResult<()> {
+        let conn = SnowflakeConnector::open(&conninfo).map_err(e2p)?;
+        self.inner.add_source(&alias, Box::new(conn));
+        Ok(())
+    }
+
+    /// Register a BigQuery source from a connection string.
+    ///
+    /// "project=...,dataset=...,credentials_json=..." (credentials_json optional;
+    /// falls back to GOOGLE_APPLICATION_CREDENTIALS).
+    fn add_bigquery(&mut self, alias: String, conninfo: String) -> PyResult<()> {
+        let conn = BigQueryConnector::open(&conninfo).map_err(e2p)?;
+        self.inner.add_source(&alias, Box::new(conn));
+        Ok(())
+    }
+
+    /// Register a Kafka topic as a read-only table.
+    ///
+    /// "brokers=host:9092,topic=my_topic,group_id=bdata" or "host:9092/my_topic".
+    /// Columns: key, value, timestamp, partition, offset.
+    fn add_kafka(&mut self, alias: String, conninfo: String) -> PyResult<()> {
+        let conn = KafkaConnector::open(&conninfo).map_err(e2p)?;
+        self.inner.add_source(&alias, Box::new(conn));
+        Ok(())
+    }
+
+    /// Register an API REST source.
+    ///
+    /// `resources` is JSON: `[{"name":"users","path":"/users","json_path":""}, ...]`.
+    /// `token` is an optional bearer token.
+    fn add_rest(&mut self, alias: String, base_url: String, resources: String, token: Option<String>) -> PyResult<()> {
+        let res: Vec<RestResource> = serde_json::from_str(&resources)
+            .map_err(|e| PyRuntimeError::new_err(e.to_string()))?;
+        let conn = RestConnector::open(&base_url, res, token).map_err(e2p)?;
+        self.inner.add_source(&alias, Box::new(conn));
+        Ok(())
+    }
+
+    /// Register a GraphQL source.
+    ///
+    /// `variables` is optional JSON object; `root_path` is the dotted path
+    /// inside `data` to the result array.
+    fn add_graphql(&mut self, alias: String, url: String, query: String, root_path: String,
+                   token: Option<String>, variables: Option<String>) -> PyResult<()> {
+        let vars: BTreeMap<String, Value> = match variables {
+            Some(v) => serde_json::from_str(&v)
+                .map_err(|e| PyRuntimeError::new_err(e.to_string()))?,
+            None => BTreeMap::new(),
+        };
+        let conn = GraphQLConnector::open(&url, &query, &root_path, token, vars).map_err(e2p)?;
+        self.inner.add_source(&alias, Box::new(conn));
         Ok(())
     }
 
@@ -119,6 +204,11 @@ impl Engine {
     fn sql_ipc<'py>(&self, py: Python<'py>, query: String) -> PyResult<Bound<'py, PyBytes>> {
         let bytes = self.inner.sql_ipc(&query).map_err(e2p)?;
         Ok(PyBytes::new(py, &bytes))
+    }
+
+    /// Return the DataFusion physical plan for a federated query (EXPLAIN).
+    fn explain(&self, query: String) -> PyResult<String> {
+        self.inner.explain(&query).map_err(e2p)
     }
 
     /// Allow or forbid writes (forbidden by default).

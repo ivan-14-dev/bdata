@@ -174,3 +174,31 @@ des tableaux de bord.
 **Différence clé avec Supabase :** Supabase organise un backend autour d'**une**
 base de données ; BDATA organise **plusieurs** bases, fichiers, documents et
 APIs autour d'un **moteur de fédération unique**.
+
+## 20. Data Twin & Trust Layer — positionnement différenciant ⏳
+
+BDATA ne se contente pas de connecter les sources : il construit un **jumeau
+vivant des données**, une représentation globale, vérifiable et compréhensible
+du paysage de données du projet.
+
+Le *Data Twin* repose sur quatre piliers (le **Trust Layer**) :
+
+- **Graphe universel** — entités (clients, commandes, factures, documents…)
+  reliées à travers toutes les sources, explorable depuis n'importe quel nœud.
+- **Provenance par valeur** — chaque valeur remonte à sa source, avec les
+  transformations appliquées et les usages (vues, graphiques).
+- **Détection des contradictions** — valeurs en conflit entre sources (adresse,
+  montant, statut…), source prioritaire et résolution assistée.
+- **Mode simulation (what-if)** — espace temporaire pour appliquer une
+  transformation (ex. +5 % prix) et la comparer aux données réelles, sans toucher
+  aux sources.
+
+Compléments du Trust Layer : jointures expliquées avec score de confiance,
+bouton « Pourquoi ce résultat ? », rapprochement automatique des colonnes
+équivalentes, contrats de données vérifiables, données vivantes (3 états :
+original → nettoyé → interprété), Data Room sécurisé, Time Travel universel,
+mode offline/Docker et langage naturel contrôlé (reposant sur `bdata-ee`).
+
+**Différence clé :** la plupart des plateformes déplacent ou copient les données.
+BDATA les laisse en place et en déduit une carte intelligente — compréhension,
+traçabilité et vérification intégrées au moteur de fédération.

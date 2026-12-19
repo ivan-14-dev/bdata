@@ -11,40 +11,80 @@
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <style>
   :root{
-    --bg:#1c1c1c; --panel:#181818; --panel-2:#232323; --card:#1f1f1f; --head:#2a2a2a;
-    --line:#2e2e2e; --ink:#ededed; --muted:#8f8f8f; --green:#3ecf8e; --amber:#eab308;
-    --red:#e05b6a; --blue:#5b8cff; --dot:#2b2b2b;
+    --bg:#0f172a; --panel:#111827; --panel-2:#1f2937; --card:#1f2937; --head:#374151;
+    --line:#374151; --ink:#f9fafb; --muted:#9ca3af; --green:#3ecf8e; --amber:#eab308;
+    --red:#e05b6a; --blue:#5b8cff; --dot:#374151; --accent:#10b981;
     font-family:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;
   }
   *{box-sizing:border-box}
   html,body{margin:0;height:100%;background:var(--bg);color:var(--ink)}
   @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
-  #app{display:flex;height:100vh;overflow:hidden}
 
-  /* Sidebar */
-  nav{width:240px;flex:0 0 240px;background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column}
-  .brand{display:flex;align-items:center;gap:10px;padding:16px;border-bottom:1px solid var(--line)}
-  .brand svg{width:24px;height:24px;color:var(--green)}
-  .brand b{font-size:15px}
-  .brand .mode{margin-left:auto;font-size:10px;padding:3px 7px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
-  .brand .mode.live{color:var(--green);border-color:var(--green)}
-  .navitems{padding:10px 8px;display:flex;flex-direction:column;gap:2px;flex:1}
-  .navitem{display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:8px;color:var(--muted);
-    font-size:13.5px;cursor:pointer;border:none;background:none;text-align:left;width:100%;font-family:inherit}
-  .navitem svg{width:17px;height:17px}
+  /* ---------- App shell ---------- */
+  #app{display:flex;height:100vh;overflow:hidden;position:relative}
+
+  /* ---------- Top bar ---------- */
+  .topbar{
+    height:56px;flex:0 0 56px;border-bottom:1px solid var(--line);display:flex;align-items:center;
+    padding:0 16px;gap:12px;background:var(--panel);z-index:30;position:sticky;top:0;
+  }
+  .topbar .brand{display:flex;align-items:center;gap:10px;font-weight:700;font-size:16px;letter-spacing:-.02em}
+  .topbar .brand svg{width:22px;height:22px;color:var(--green)}
+  .topbar .brand .tag{font-size:11px;color:var(--muted);font-weight:500}
+  .topbar .spacer{flex:1}
+  .topbar .pill{display:flex;align-items:center;gap:8px;background:var(--panel-2);border:1px solid var(--line);border-radius:10px;padding:4px 10px;font-size:13px;color:var(--ink);cursor:pointer}
+  .topbar .pill:hover{border-color:var(--green)}
+  .topbar .pill .dot{width:8px;height:8px;border-radius:50%;background:var(--green);box-shadow:0 0 0 1px var(--line)}
+  .topbar .search{position:relative;flex:0 0 240px}
+  .topbar .search input{width:100%;background:var(--panel-2);border:1px solid var(--line);color:var(--ink);border-radius:10px;padding:7px 10px 7px 32px;font-size:13px;font-family:inherit;outline:none}
+  .topbar .search input::placeholder{color:var(--muted)}
+  .topbar .search svg{position:absolute;left:10px;top:50%;transform:translateY(-50%);width:14px;height:14px;color:var(--muted)}
+  .topbar .actions{display:flex;align-items:center;gap:10px}
+  .topbar .iconbtn{background:transparent;border:1px solid var(--line);color:var(--ink);border-radius:10px;width:34px;height:34px;cursor:pointer;display:grid;place-items:center;font-size:15px}
+  .topbar .iconbtn:hover{border-color:var(--green);color:var(--green)}
+  .topbar .avatar{width:32px;height:32px;border-radius:50%;background:var(--green);color:#06281a;display:grid;place-items:center;font-weight:700;font-size:13px;border:1px solid var(--line)}
+  .topbar .livechip{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted);background:var(--panel-2);border:1px solid var(--line);border-radius:999px;padding:3px 10px}
+  .topbar .livechip .dot{width:8px;height:8px;border-radius:50%;background:var(--green);animation:pulse 2s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.5}}
+
+  /* ---------- Sidebar ---------- */
+  .sidebar-shell{display:flex;height:calc(100vh - 56px);overflow:hidden;position:relative}
+  .sidebar{
+    width:250px;flex:0 0 250px;background:var(--panel);border-right:1px solid var(--line);display:flex;flex-direction:column;z-index:20;
+    transition:width .22s ease,transform .22s ease;overflow:hidden
+  }
+  .sidebar.collapsed{width:64px;flex:0 0 64px}
+  .sidebar.collapsed .sidebar-brand span,.sidebar.collapsed .nav-label,.sidebar.collapsed .nav-group-label,.sidebar.collapsed .sidebar-footer span{display:none}
+  .sidebar.collapsed .nav-item{justify-content:center;padding:10px}
+  .sidebar.collapsed .nav-item svg{margin:0}
+  .sidebar.collapsed .nav-group{border:none;padding:0 4px}
+  .sidebar.collapsed .nav-group-label{height:0;opacity:0;margin:0;padding:0;pointer-events:none}
+  .sidebar-toggle{display:none;background:transparent;border:none;color:var(--ink);font-size:18px;cursor:pointer;margin-right:8px}
+  @media (max-width:900px){.sidebar-toggle{display:inline-block}}
+
+  .sidebar-brand{display:flex;align-items:center;gap:10px;padding:14px 16px;border-bottom:1px solid var(--line)}
+  .sidebar-brand svg{width:22px;height:22px;color:var(--green)}
+  .sidebar-brand b{font-size:15px}
+  .sidebar-brand .mode{margin-left:auto;font-size:10px;padding:3px 7px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+  .sidebar-brand .mode.live{color:var(--green);border-color:var(--green)}
+
+  .nav{padding:12px 8px;display:flex;flex-direction:column;gap:2px;flex:1;overflow-y:auto}
+  .nav-group{border-top:1px solid var(--line);margin-top:8px;padding-top:8px}
+  .nav-group:first-child{border:none;margin-top:0;padding-top:0}
+  .nav-group-label{font-size:10px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);padding:6px 14px 4px;font-weight:600}
+  .navitem{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:10px;color:var(--muted);
+    font-size:13.5px;cursor:pointer;border:none;background:none;text-align:left;width:100%;font-family:inherit;transition:background .15s,color .15s}
+  .navitem svg{width:17px;height:17px;flex:0 0 17px}
   .navitem:hover{background:var(--panel-2);color:var(--ink)}
-  .navitem.active{background:var(--panel-2);color:var(--green)}
-  nav .foot{padding:12px 16px;border-top:1px solid var(--line);font-size:11px;color:var(--muted)}
+  .navitem.active{background:rgba(62,207,142,.12);color:var(--green)}
+  .sidebar .foot{padding:14px 16px;border-top:1px solid var(--line);font-size:11px;color:var(--muted)}
+  .sidebar .foot b{display:block;color:var(--ink);margin-bottom:4px}
 
-  /* Main */
-  main{flex:1;display:flex;flex-direction:column;overflow:hidden}
-  .topbar{height:52px;flex:0 0 52px;border-bottom:1px solid var(--line);display:flex;align-items:center;
-    padding:0 20px;gap:12px}
-  .topbar h1{font-size:15px;font-weight:600;margin:0}
-  .topbar .sub{font-size:12px;color:var(--muted)}
-  .content{flex:1;overflow:auto;padding:22px}
+  /* ---------- Main ---------- */
+  main{flex:1;display:flex;flex-direction:column;overflow:hidden;min-width:0}
+  .content{flex:1;overflow:auto;padding:24px}
 
-  /* Stat tiles */
+  /* ---------- Stat tiles ---------- */
   .tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin-bottom:22px}
   .tile{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px}
   .tile .v{font-size:26px;font-weight:700}
@@ -93,7 +133,7 @@
 
   /* SQL editor */
   .sqlwrap{display:flex;flex-direction:column;height:100%;gap:12px}
-  textarea#sql{width:100%;min-height:120px;background:#141414;border:1px solid var(--line);border-radius:10px;
+  textarea#sql{width:100%;min-height:120px;background:#0b0f19;border:1px solid var(--line);border-radius:10px;
     color:var(--ink);font-family:"JetBrains Mono",monospace;font-size:13px;padding:12px;resize:vertical;outline:none}
   textarea#sql:focus{border-color:var(--green)}
   .sqlbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
@@ -121,40 +161,73 @@
   .node .cname{font-size:11px;fill:var(--ink)}
   .node .ctype{font-size:10px;fill:var(--muted);font-family:"JetBrains Mono",monospace}
   .hidden{display:none!important}
+
+  /* Tooltips for collapsed sidebar */
+  .navitem[data-tooltip]::after{content:attr(data-tooltip);position:absolute;left:100%;top:50%;transform:translateY(-50%);
+    background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:7px;padding:4px 8px;font-size:11px;white-space:nowrap;
+    opacity:0;pointer-events:none;transition:opacity .15s;z-index:50;margin-left:8px}
+  .sidebar.collapsed .navitem:hover::after{opacity:1}
 </style>
 </head>
 <body>
 <div id="app">
-  <nav>
+  <header class="topbar">
+    <button class="sidebar-toggle" id="sidebarToggle" title="Réduire la barre latérale">☰</button>
     <div class="brand">
       <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg>
-      <b>BDATA</b><span class="mode" id="mode">démo</span>
+      <span>BDATA</span><span class="tag">open core</span>
     </div>
-    <div class="navitems" id="nav"></div>
-    <div class="foot">Fédération multi-bases</div>
-  </nav>
-  <main>
-    <div class="topbar"><h1 id="vtitle">Accueil</h1><span class="sub" id="vsub"></span>
-      <label class="rw hidden" id="rwwrap" title="Autoriser UPDATE/DELETE"><input type="checkbox" id="rwtoggle"> écriture</label></div>
-    <div class="content" id="content"></div>
-  </main>
+    <div class="spacer"></div>
+    <div class="pill" id="projectPill" title="Projet courant">
+      <span class="dot"></span><span id="projectName">Aucun projet</span>
+    </div>
+    <div class="livechip" id="liveChip"><span class="dot"></span><span id="liveText">démo</span></div>
+    <div class="search">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+      <input type="search" id="globalSearch" placeholder="Rechercher dans les données…" disabled>
+    </div>
+    <div class="actions">
+      <button class="iconbtn" id="notifBtn" title="Notifications">🔔</button>
+      <div class="avatar" id="userAvatar" title="Profil">U</div>
+    </div>
+  </header>
+
+  <div class="sidebar-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-brand">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/></svg>
+        <b>BDATA</b>
+        <span class="mode" id="sidebarMode">démo</span>
+      </div>
+      <nav class="nav" id="nav"></nav>
+      <div class="foot">
+        <b>Fédération</b>
+        <div style="margin-top:2px">multi-bases, fichiers, APIs, documents</div>
+      </div>
+    </aside>
+    <main>
+      <div class="content" id="content"></div>
+    </main>
+  </div>
 </div>
 <script>
 "use strict";
 const PALETTE=["#3ecf8e","#5b8cff","#f2a65a","#d96bd1","#e05b6a","#38bdf8","#b08bff"];
 const ICONS={
   home:'<path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/>',
+  project:'<path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
   source:'<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14a9 3 0 0 0 18 0V5"/><path d="M3 12a9 3 0 0 0 18 0"/>',
   table:'<path d="M12 3v18"/><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/>',
+  database:'<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v6a9 3 0 0 0 18 0V5"/><path d="M3 11v6a9 3 0 0 0 18 0v-6"/>',
+  search:'<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
   sql:'<polyline points="4 17 10 11 4 5"/><line x1="12" x2="20" y1="19" y2="19"/>',
   chart:'<line x1="3" x2="3" y1="3" y2="21"/><line x1="3" x2="21" y1="21" y2="21"/><rect x="7" y="11" width="3" height="6"/><rect x="12" y="7" width="3" height="10"/><rect x="17" y="13" width="3" height="4"/>',
-  search:'<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
-  project:'<path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z"/>',
-  database:'<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v6a9 3 0 0 0 18 0V5"/><path d="M3 11v6a9 3 0 0 0 18 0v-6"/>',
-  logs:'<path d="M3 3v18h18"/><path d="m7 15 3-4 3 3 4-6"/>',
   schema:'<circle cx="6" cy="6" r="3"/><circle cx="18" cy="18" r="3"/><circle cx="6" cy="18" r="3"/><path d="M9 6h6a3 3 0 0 1 3 3v6M6 9v6"/>',
-  key:'<circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/>',
-  link:'<path d="M9 17H7A5 5 0 0 1 7 7h2"/><path d="M15 7h2a5 5 0 1 1 0 10h-2"/><line x1="8" x2="16" y1="12" y2="12"/>'
+  logs:'<path d="M3 3v18h18"/><path d="m7 15 3-4 3 3 4-6"/>',
+  users:'<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>',
+  settings:'<circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82-.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z"/>',
+  trust:'<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>',
+  shield:'<path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>'
 };
 function ic(n,color,cls){return `<svg class="${cls||''}" viewBox="0 0 24 24" fill="none" stroke="${color||'currentColor'}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICONS[n]}</svg>`;}
 function esc(s){return String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));}
@@ -178,8 +251,7 @@ const DEMO={
 let CAT=DEMO, LIVE=false, WRITES=false, colorOf={};
 let tbState={view:null,filters:[],page:0,size:50};
 let chartInst=null;
-let PROJECT_SOURCES=[];   // sources connectées via l'UI (pour sauver un projet)
-// safe localStorage wrapper (artifact sandbox / served both tolerated)
+let PROJECT_SOURCES=[];
 const LS={get(k,d){try{const v=localStorage.getItem("bdata."+k);return v?JSON.parse(v):d;}catch(e){return d;}},
           set(k,v){try{localStorage.setItem("bdata."+k,JSON.stringify(v));}catch(e){}}};
 let QUERY_LOG=LS.get("log",[]);
@@ -189,7 +261,13 @@ function logQuery(sql,ms,rows,ok){
 }
 const OPS=["=","<>","<","<=",">",">=","LIKE"];
 function jsLit(v){const s=String(v);if(/^-?\d+(\.\d+)?$/.test(s))return s;return "'"+s.replace(/'/g,"''")+"'";}
-const NAV=[["home","Accueil"],["project","Projets"],["source","Sources"],["table","Tables"],["database","Base de données"],["search","Recherche"],["sql","Éditeur SQL"],["chart","Graphiques"],["schema","Schéma"],["logs","Observabilité"]];
+const NAV_GROUPS=[
+  {label:"Vue d'ensemble",items:[["home","Accueil","home"],["project","Projets","project"]]},
+  {label:"Données",items:[["source","Sources","source"],["table","Tables","table"],["database","Base de données","database"]]},
+  {label:"Requêtes",items:[["sql","Éditeur SQL","sql"],["search","Recherche","search"],["chart","Graphiques","chart"]]},
+  {label:"Catalogue",items:[["schema","Schéma","schema"],["logs","Observabilité","logs"]]},
+  {label:"Trust Layer",items:[["trust","Trust Layer","trust"]]}
+];
 let current="home";
 
 function colors(){colorOf={};(CAT.sources||[]).forEach((s,i)=>colorOf[s.alias]=PALETTE[i%PALETTE.length]);
@@ -224,8 +302,6 @@ function downloadCSV(cols,rows){
   const a=document.createElement("a");a.href=URL.createObjectURL(blob);a.download="bdata_export.csv";
   document.body.appendChild(a);a.click();a.remove();
 }
-// Render a result grid with a toolbar (CSV / copy) and optional editable cells.
-// opts (optional): {types:{col:type}, sort:{col,dir}, onSort:fn(col), total:N, ms:X}
 function renderResult(container,cols,rows,edit,opts){
   opts=opts||{};
   if(!cols.length){container.innerHTML='<div class="msg">(aucune colonne)</div>';return;}
@@ -255,7 +331,7 @@ function renderResult(container,cols,rows,edit,opts){
       td.ondblclick=()=>{
         const old=rows[+td.dataset.r][+td.dataset.c];
         const inp=document.createElement("input");inp.value=old==null?"":old;
-        inp.style.cssText="width:100%;background:#141414;border:1px solid var(--green);color:var(--ink);font-family:inherit";
+        inp.style.cssText="width:100%;background:#0b0f19;border:1px solid var(--green);color:var(--ink);font-family:inherit";
         td.textContent="";td.appendChild(inp);inp.focus();
         const commit=async(save)=>{
           if(!save){td.textContent=esc(old);return;}
@@ -274,15 +350,27 @@ function renderResult(container,cols,rows,edit,opts){
 
 function renderNav(){
   const el=document.getElementById("nav");el.innerHTML="";
-  NAV.forEach(([k,label])=>{
-    const b=document.createElement("button");
-    b.className="navitem"+(current===k?" active":"");
-    b.innerHTML=ic(k)+label;
-    b.onclick=()=>{current=k;renderNav();renderView();};
-    el.appendChild(b);
+  const collapsed=document.getElementById("sidebar").classList.contains("collapsed");
+  NAV_GROUPS.forEach(grp=>{
+    const lbl=document.createElement("div");
+    lbl.className="nav-group-label";lbl.textContent=grp.label;el.appendChild(lbl);
+    grp.items.forEach(([k,label,icon])=>{
+      const b=document.createElement("button");
+      b.className="navitem"+(current===k?" active":"");
+      b.dataset.tooltip=label;
+      b.innerHTML=ic(icon)+`<span class="nav-label">${esc(label)}</span>`;
+      b.onclick=()=>{current=k;renderNav();renderView();};
+      el.appendChild(b);
+    });
   });
 }
-function setTitle(t,sub){document.getElementById("vtitle").textContent=t;document.getElementById("vsub").textContent=sub||"";}
+function setTitle(t,sub){document.getElementById("vtitle")&&(document.getElementById("vtitle").textContent=t);}
+function setLive(txt){
+  const el=document.getElementById("liveText");if(el)el.textContent=txt;
+  const sm=document.getElementById("sidebarMode");if(sm){sm.textContent=txt;sm.classList.toggle("live",txt==="live");}
+  const chip=document.getElementById("liveChip");
+  if(txt==="live"){chip.style.borderColor="var(--green)";chip.style.color="var(--ink)";}
+}
 
 function renderView(){
   const c=document.getElementById("content");c.innerHTML="";
@@ -296,10 +384,11 @@ function renderView(){
   if(current==="sql")return viewSql(c);
   if(current==="chart")return viewChart(c);
   if(current==="schema")return viewSchema(c);
+  if(current==="trust")return viewTrust(c);
 }
 
 function viewHome(c){
-  setTitle("Accueil", LIVE?"Connecté au moteur":"Mode démonstration");
+  setTitle("Accueil","");
   const ncol=CAT.tables.reduce((n,t)=>n+t.columns.length,0);
   const tiles=[["Sources",CAT.sources.length,""],["Tables",CAT.tables.length,"green"],["Colonnes",ncol,""],["Relations",CAT.relations.length,"green"]];
   c.innerHTML=`<div class="tiles">${tiles.map(([l,v,g])=>`<div class="tile"><div class="v ${g}">${v}</div><div class="l">${l}</div></div>`).join("")}</div>`+
@@ -314,7 +403,7 @@ function srcCard(alias,removable){
 }
 const SRC_FIELDS={sqlite:["path"],csv:["path"],parquet:["path"],json:["path"],excel:["path"],postgres:["conninfo"],redis:["url"],mongo:["uri","db"],elastic:["base_url"]};
 function viewProjects(c){
-  setTitle("Projets", "regroupe plusieurs bases et bascule de l'une à l'autre");
+  setTitle("Projets","regroupe plusieurs bases et bascule de l'une à l'autre");
   if(!LIVE){
     c.innerHTML='<div class="msg">Mode démo — lance <code>serve_dashboard</code> pour créer et charger des projets.</div>';
     return;
@@ -371,7 +460,7 @@ function viewProjects(c){
 }
 
 function viewSources(c){
-  setTitle("Sources", CAT.sources.length+" source(s)");
+  setTitle("Sources",CAT.sources.length+" source(s)");
   const form=LIVE?`<div class="addform">
       <div class="f">type<select id="asType">${Object.keys(SRC_FIELDS).map(t=>`<option>${t}</option>`).join("")}</select></div>
       <div class="f">alias<input id="asAlias" placeholder="rh"></div>
@@ -517,7 +606,7 @@ function toggleInsertForm(t){
 }
 
 function viewDatabase(c){
-  setTitle("Base de données", "santé des connexions, clés & relations, tables");
+  setTitle("Base de données","santé des connexions, clés & relations, tables");
   const ncol=CAT.tables.reduce((n,t)=>n+t.columns.length,0);
   c.innerHTML=`<div class="tiles">
       <div class="tile"><div class="v">${CAT.sources.length}</div><div class="l">Sources</div></div>
@@ -544,7 +633,7 @@ function viewDatabase(c){
 }
 
 function viewLogs(c){
-  setTitle("Observabilité", "journal des requêtes et métriques d'exécution");
+  setTitle("Observabilité","journal des requêtes et métriques d'exécution");
   const timed=QUERY_LOG.filter(e=>e.ms!=null);
   const avg=timed.length?timed.reduce((a,e)=>a+e.ms,0)/timed.length:0;
   const slow=timed.length?Math.max(...timed.map(e=>e.ms)):0;
@@ -565,7 +654,7 @@ function viewLogs(c){
 }
 
 function viewSql(c){
-  setTitle("Éditeur SQL", LIVE?"":"démo — connecte le moteur pour exécuter");
+  setTitle("Éditeur SQL",LIVE?"":"démo — connecte le moteur pour exécuter");
   const first=CAT.tables[0]?CAT.tables[0].view:"ma_table";
   const examples=[`SELECT * FROM ${first} LIMIT 20`,
     CAT.tables.length>1?`SELECT * FROM ${CAT.tables[0].view} a JOIN ${CAT.tables[1].view} b ON a.id = b.id`:`SELECT COUNT(*) FROM ${first}`];
@@ -616,7 +705,7 @@ function viewSql(c){
 }
 
 function viewChart(c){
-  setTitle("Graphiques", LIVE?"une requête → un graphique":"démo — connecte le moteur");
+  setTitle("Graphiques",LIVE?"une requête → un graphique":"démo — connecte le moteur");
   const first=CAT.tables[0]?CAT.tables[0].view:"ma_table";
   c.innerHTML=`<div class="sqlwrap">
     <textarea id="csql" spellcheck="false" style="min-height:80px">SELECT * FROM ${esc(first)} LIMIT 100</textarea>
@@ -656,7 +745,7 @@ function viewChart(c){
 }
 
 function viewSearch(c){
-  setTitle("Recherche avancée", LIVE?"un terme → cherché dans toutes les sources, tous types confondus":"démo — connecte le moteur");
+  setTitle("Recherche avancée",LIVE?"un terme → cherché dans toutes les sources, tous types confondus":"démo — connecte le moteur");
   c.innerHTML=`<div class="sqlbar">
       <input type="search" id="qTerm" placeholder="chercher un terme partout (id, nom, date…)" ${LIVE?"":"disabled"}
         style="flex:1;max-width:460px;background:var(--panel-2);border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:9px 12px;font-size:13px">
@@ -687,6 +776,43 @@ function viewSearch(c){
   const inp=document.getElementById("qTerm");if(inp)inp.onkeydown=e=>{if(e.key==="Enter")go();};
 }
 
+function viewTrust(c){
+  setTitle("Trust Layer","carte intelligente et vérifiable des données : graphe, provenance, contradictions, simulation");
+  c.innerHTML=`
+    <div class="tiles">
+      <div class="tile"><div class="v green">${CAT.relations.length}</div><div class="l">Relations connues</div></div>
+      <div class="tile"><div class="v">${CAT.tables.length}</div><div class="l">Tables fédérées</div></div>
+      <div class="tile"><div class="v">${CAT.sources.length}</div><div class="l">Sources</div></div>
+      <div class="tile"><div class="v green">—</div><div class="l">Contradictions</div></div>
+    </div>
+    <h2 class="sec" style="margin-bottom:10px">Trust Layer — briques de confiance</h2>
+    <div class="srcgrid" style="grid-template-columns:repeat(auto-fit,minmax(260px,1fr))">
+      <div class="srccard">
+        <div style="font-weight:600;margin-bottom:6px">${ic("schema","#3ecf8e","ic")} Graphe universel</div>
+        <div class="msg" style="margin:0 0 10px">Entités reliées à travers les sources ; exploration depuis n'importe quel nœud.</div>
+        <div class="chip">Voir le schéma ▸</button>
+      </div>
+      <div class="srccard">
+        <div style="font-weight:600;margin-bottom:6px">${ic("source","#5b8cff","ic")} Provenance par valeur</div>
+        <div class="msg" style="margin:0 0 10px">Remonte chaque valeur à sa source, transformations et usages.</div>
+        <div class="chip">Passeport ▸</button>
+      </div>
+      <div class="srccard">
+        <div style="font-weight:600;margin-bottom:6px">${ic("shield","#f2a65a","ic")} Détection des contradictions</div>
+        <div class="msg" style="margin:0 0 10px">Valeurs en conflit entre sources ; résolution assistée.</div>
+        <div class="chip">Conflits ▸</button>
+      </div>
+      <div class="srccard">
+        <div style="font-weight:600;margin-bottom:6px">${ic("chart","#b08bff","ic")} Mode simulation (what-if)</div>
+        <div class="msg" style="margin:0 0 10px">Espace temporaire pour tester des transformations sans toucher aux sources.</div>
+        <div class="chip">Simuler ▸</button>
+      </div>
+    </div>
+    <div style="margin-top:22px;border-top:1px solid var(--line);padding-top:12px">
+      <div class="msg" style="margin:0;font-size:12px">Le Trust Layer est majoritairement de la logique (Python/moteur) validable ici 🟢. Time Travel 🟡 et langage naturel 🔴 dépendent d'infra/modèles externes.</div>
+    </div>`;
+}
+
 /* ---- Schema graph ---- */
 let gstate=null;
 function viewSchema(c){
@@ -696,7 +822,6 @@ function viewSchema(c){
   const NODE_W=200,ROW_H=20,HEAD_H=30;
   const pos={},view={x:40,y:20,k:1};
   const nh=t=>HEAD_H+t.columns.length*ROW_H+8;
-  // layout by source lane
   const order=Object.keys(colorOf),yb={};
   CAT.tables.forEach(t=>{const si=Math.max(0,order.indexOf(t.source));if(yb[t.source]==null)yb[t.source]=30;
     pos[t.view]={x:50+si*(NODE_W+80),y:yb[t.source]};yb[t.source]+=nh(t)+30;});
@@ -737,17 +862,19 @@ async function boot(){
     const r=await fetch("catalog.json",{cache:"no-store"});
     if(r.ok){const c=await r.json();if(c&&Array.isArray(c.tables)&&c.tables.length){CAT=c;LIVE=true;}}
   }catch(e){/* standalone / artifact: stay in demo */}
-  const m=document.getElementById("mode");m.textContent=LIVE?"live":"démo";m.classList.toggle("live",LIVE);
+  setLive(LIVE?"live":"démo");
   if(LIVE){
-    const wrap=document.getElementById("rwwrap"),tg=document.getElementById("rwtoggle");
-    wrap.classList.remove("hidden");
-    tg.onchange=async()=>{
-      try{await post("set_read_only",{read_only:!tg.checked});WRITES=tg.checked;renderView();}
-      catch(e){tg.checked=!tg.checked;alert(e.message);}
-    };
+    const wrap=document.getElementById("rwwrap");
+    const tg=document.getElementById("rwtoggle");
   }
   colors();renderNav();renderView();
 }
+
+/* Sidebar collapse toggle */
+document.getElementById("sidebarToggle")?.addEventListener("click",()=>{
+  document.getElementById("sidebar").classList.toggle("collapsed");
+});
+
 boot();
 </script>
 </body>

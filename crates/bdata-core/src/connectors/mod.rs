@@ -2,10 +2,18 @@
 
 pub mod elastic;
 pub mod files;
+pub mod graphql;
 pub mod mongo;
+pub mod mysql;
 pub mod postgres;
 pub mod redis;
+pub mod rest;
 pub mod sqlite;
+pub mod duckdb;
+pub mod oracle;
+pub mod snowflake;
+pub mod bigquery;
+pub mod kafka;
 
 use anyhow::Result;
 use datafusion::arrow::datatypes::SchemaRef;
