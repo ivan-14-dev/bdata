@@ -229,6 +229,10 @@ def serve_dashboard(engine, html_path: str, port: int = 8000,
         def _send(self, code, body, ctype):
             self.send_response(code)
             self.send_header("Content-Type", ctype)
+            if ctype.startswith("text/html"):
+                # HTML is entry-point: never serve a stale build/index (hashed
+                # assets are immutable, but the document must be fresh).
+                self.send_header("Cache-Control", "no-cache")
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
