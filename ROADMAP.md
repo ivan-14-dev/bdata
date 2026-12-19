@@ -58,10 +58,11 @@ roughly by priority.
   plan (commercial edition).
 - **Plugin connector SDK** — let third parties build and register their own
   connectors.
-- **Richer types** — native **Decimal** shipped (Arrow `Decimal128`, fixed
-  scale 10; PostgreSQL `numeric` maps to it losslessly up to scale 10) and
-  UUID/JSON/JSONB surface as text. Still to come: configurable Decimal
-  precision/scale and native array (Arrow `List`) support.
+- **Richer types** — shipped: native **Decimal** (Arrow `Decimal128` with a
+  **per-column scale**; PostgreSQL `numeric` maps to it losslessly) and native
+  **arrays** (Arrow `List`; MongoDB array fields map to it); UUID/JSON/JSONB
+  surface as text. Still to come: configurable Decimal *precision*, typed
+  (non-text) list elements, and PostgreSQL array mapping.
 
 ## Product shape
 

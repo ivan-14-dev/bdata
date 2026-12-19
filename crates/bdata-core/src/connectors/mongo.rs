@@ -43,6 +43,12 @@ fn bson_value(b: &Bson) -> Value {
         Bson::Double(x) => Value::Float(*x),
         Bson::Boolean(x) => Value::Bool(*x),
         Bson::String(s) => Value::Text(s.clone()),
+        Bson::Array(items) => Value::List(
+            items.iter().map(|e| match e {
+                Bson::String(s) => s.clone(),
+                other => other.to_string(),
+            }).collect(),
+        ),
         Bson::Null => Value::Null,
         other => Value::Text(other.to_string()),
     }
@@ -53,6 +59,7 @@ fn bson_ltype(b: &Bson) -> LType {
         Bson::Int32(_) | Bson::Int64(_) => LType::Int,
         Bson::Double(_) => LType::Float,
         Bson::Boolean(_) => LType::Bool,
+        Bson::Array(_) => LType::List,
         _ => LType::Text,
     }
 }

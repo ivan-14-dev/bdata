@@ -34,6 +34,11 @@ fn mongo_connector_reads_a_collection() {
         .scan_opts("people", None, &["(\"ville\" = 'Douala')".to_string()], None)
         .expect("scan_opts equality");
     assert_eq!(filtered.num_rows(), 1, "ville='Douala' should match one document");
+    // array field maps to an Arrow List column
+    let schema = batch.schema();
+    let tags = schema.field_with_name("tags").expect("tags column");
+    assert!(tags.data_type().to_string().starts_with("List"),
+            "array field should map to List, got {}", tags.data_type());
 }
 
 #[test]

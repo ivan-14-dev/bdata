@@ -41,7 +41,7 @@ fn table_builder_binary_and_time() {
 #[test]
 fn table_builder_decimal() {
     use datafusion::arrow::array::{Array, Decimal128Array};
-    let mut tb = TableBuilder::new(&[("prix".to_string(), LType::Decimal)]);
+    let mut tb = TableBuilder::new(&[("prix".to_string(), LType::Decimal(10))]);
     // 123.45 at scale 10 => 123.45 * 1e10
     tb.push_row([Value::Decimal(1_234_500_000_000)]);
     tb.push_row([Value::Null]);
@@ -50,4 +50,29 @@ fn table_builder_decimal() {
     let col = batch.column(0).as_any().downcast_ref::<Decimal128Array>().unwrap();
     assert_eq!(col.value(0), 1_234_500_000_000);
     assert!(col.is_null(1));
+}
+
+#[test]
+fn table_builder_decimal_configurable_scale() {
+    // a different scale is honoured per column
+    let mut tb = TableBuilder::new(&[("taux".to_string(), LType::Decimal(2))]);
+    tb.push_row([Value::Decimal(1250)]); // 12.50 at scale 2
+    let batch = tb.finish().unwrap();
+    assert_eq!(batch.schema().field(0).data_type().to_string(), "Decimal128(38, 2)");
+}
+
+#[test]
+fn table_builder_list() {
+    use datafusion::arrow::array::{Array, ListArray, StringArray};
+    let mut tb = TableBuilder::new(&[("tags".to_string(), LType::List)]);
+    tb.push_row([Value::List(vec!["a".into(), "b".into(), "c".into()])]);
+    tb.push_row([Value::Null]);
+    let batch = tb.finish().unwrap();
+    assert!(batch.schema().field(0).data_type().to_string().starts_with("List"));
+    let list = batch.column(0).as_any().downcast_ref::<ListArray>().unwrap();
+    assert_eq!(list.value_length(0), 3);
+    assert!(list.is_null(1));
+    let first = list.value(0);
+    let items = first.as_any().downcast_ref::<StringArray>().unwrap();
+    assert_eq!(items.value(0), "a");
 }

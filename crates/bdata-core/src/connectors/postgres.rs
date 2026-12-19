@@ -37,7 +37,7 @@ fn ltype(rk: RK) -> LType {
     match rk {
         RK::I16 | RK::I32 | RK::I64 => LType::Int,
         RK::F32 | RK::F64 => LType::Float,
-        RK::Numeric => LType::Decimal,
+        RK::Numeric => LType::Decimal(crate::rowset::DECIMAL_SCALE),
         RK::Bool => LType::Bool,
         RK::Date => LType::Date,
         RK::Ts | RK::TsTz => LType::Timestamp,

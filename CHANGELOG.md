@@ -35,9 +35,11 @@ follow [Semantic Versioning](https://semver.org/) once it reaches 1.0.
   rename, cast, compute, aggregate, sort, limit, join) that compiles to one SQL
   query and can run, materialize a view, or export; API `POST /api/pipeline/run`
   and `/api/pipeline/materialize`.
-- Native **Decimal** type: Arrow `Decimal128` (fixed scale 10); PostgreSQL
-  `numeric` now maps to it (precise, no float drift). Covered by a new gated
-  PostgreSQL integration CI job and a `rowset` unit test.
+- Native **Decimal** type: Arrow `Decimal128` with a **per-column scale**;
+  PostgreSQL `numeric` maps to it (precise, no float drift). Covered by a gated
+  PostgreSQL integration CI job and `rowset` unit tests.
+- Native **array** type: Arrow `List<Utf8>`; MongoDB array fields map to it.
+  Covered by `rowset` unit tests and the gated MongoDB integration test.
 - Catalog: historical snapshots (`/api/catalog/snapshots`, fetch one by `ts`)
   and **view lineage** (`/api/lineage`) — the base tables each created view
   references.

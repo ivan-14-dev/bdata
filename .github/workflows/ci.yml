@@ -109,8 +109,8 @@ jobs:
             db = db.getSiblingDB("bdata_it");
             db.people.drop();
             db.people.insertMany([
-              {nom:"Awa", ville:"Douala", age:30},
-              {nom:"Ben", ville:"Yaounde", age:25}
+              {nom:"Awa", ville:"Douala", age:30, tags:["a","b","c"]},
+              {nom:"Ben", ville:"Yaounde", age:25, tags:["x"]}
             ]);'
       - name: Wait for Elasticsearch
         run: |
