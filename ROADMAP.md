@@ -34,9 +34,10 @@ roughly by priority.
   base tables each created view references). Still to come: column-level
   lineage and richer statistics.
 - **Advanced security** — shipped: API-key roles, an audit log, runtime key
-  management (hashed keys, create/list/revoke), per-owner project isolation and
-  `env:VAR` secret references. Still to come: full user accounts, finer-grained
-  per-resource RBAC, and an external secret manager integration.
+  management (hashed keys, create/list/revoke), per-owner project isolation,
+  `env:VAR` secret references, and **per-resource RBAC** (keys scoped to a set
+  of source aliases, enforced on reads/writes/queries). Still to come: full
+  user accounts with multiple keys, and an external secret-manager integration.
 - **Query observability** — latency, memory, error rates and per-source
   statistics, beyond the current query log.
 - **Reproducible benchmarks** — a `benchmarks/` suite with documented

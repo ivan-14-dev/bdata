@@ -110,8 +110,12 @@ class MetaStore:
             c.execute(
                 "CREATE TABLE IF NOT EXISTS api_keys("
                 "id TEXT PRIMARY KEY, key_hash TEXT UNIQUE, role TEXT, "
-                "owner TEXT, created REAL)"
+                "owner TEXT, created REAL, scope TEXT)"
             )
+            try:  # migrate older stores
+                c.execute("ALTER TABLE api_keys ADD COLUMN scope TEXT")
+            except sqlite3.OperationalError:
+                pass
             c.execute(
                 "CREATE TABLE IF NOT EXISTS views("
                 "name TEXT, sql TEXT, owner TEXT, ts REAL)"
@@ -202,29 +206,33 @@ class MetaStore:
         import hashlib
         return hashlib.sha256(key.encode()).hexdigest()
 
-    def add_key(self, role, owner):
+    def add_key(self, role, owner, scope=None):
         import uuid as _uuid
         key = secrets.token_urlsafe(24)
         kid = _uuid.uuid4().hex[:12]
+        scope = scope or ["*"]
         with self._lock, sqlite3.connect(self._path) as c:
-            c.execute("INSERT INTO api_keys VALUES(?,?,?,?,?)",
-                      (kid, self._hash(key), role, owner, time.time()))
-        return {"id": kid, "key": key, "role": role, "owner": owner}
+            c.execute("INSERT INTO api_keys VALUES(?,?,?,?,?,?)",
+                      (kid, self._hash(key), role, owner, time.time(), json.dumps(scope)))
+        return {"id": kid, "key": key, "role": role, "owner": owner, "scope": scope}
 
     def resolve_key(self, key):
-        """Return (role, owner) for a plaintext key, or None."""
+        """Return (role, owner, scope) for a plaintext key, or None."""
         with self._lock, sqlite3.connect(self._path) as c:
-            row = c.execute("SELECT role, owner FROM api_keys WHERE key_hash=?",
+            row = c.execute("SELECT role, owner, scope FROM api_keys WHERE key_hash=?",
                             (self._hash(key),)).fetchone()
-        return (row[0], row[1]) if row else None
+        if not row:
+            return None
+        scope = json.loads(row[2]) if row[2] else ["*"]
+        return (row[0], row[1], scope)
 
     def list_keys(self):
         with self._lock, sqlite3.connect(self._path) as c:
             rows = c.execute(
-                "SELECT id, role, owner, created FROM api_keys ORDER BY created"
+                "SELECT id, role, owner, created, scope FROM api_keys ORDER BY created"
             ).fetchall()
-        return {"keys": [{"id": r[0], "role": r[1], "owner": r[2], "created": r[3]}
-                         for r in rows]}
+        return {"keys": [{"id": r[0], "role": r[1], "owner": r[2], "created": r[3],
+                          "scope": json.loads(r[4]) if r[4] else ["*"]} for r in rows]}
 
     def revoke_key(self, kid):
         with self._lock, sqlite3.connect(self._path) as c:
@@ -237,12 +245,14 @@ def _load_keys(keys):
     an admin key. Values may be a role string or a {role, owner} dict."""
     def norm(key, val):
         if isinstance(val, dict):
-            role, owner = val.get("role", "read"), val.get("owner", "root")
+            role = val.get("role", "read")
+            owner = val.get("owner", "root")
+            scope = val.get("scope", ["*"])
         else:
-            role, owner = val, "root"
+            role, owner, scope = val, "root", ["*"]
         if role not in ROLES:
             raise ValueError(f"unknown role {role!r} (use read/write/admin)")
-        return role, owner
+        return role, owner, scope
 
     resolved = {}
     if keys:
@@ -256,7 +266,7 @@ def _load_keys(keys):
     else:
         key = secrets.token_urlsafe(24)
         print(f"[bdata-api] no keys configured — generated admin key: {key}")
-        resolved[key] = ("admin", "root")
+        resolved[key] = ("admin", "root", ["*"])
     return resolved
 
 
@@ -332,11 +342,35 @@ def serve_api(port=8900, host="127.0.0.1", keys=None, setup=None,
             self.wfile.write(body)
 
         def _auth(self):
-            """Resolve (role, owner) from a static or persisted key, or None."""
+            """Resolve (role, owner, scope) from a static or persisted key."""
             key = self.headers.get("X-API-Key", "")
             if key in key_map:
                 return key_map[key]
             return meta.resolve_key(key)  # persisted, hashed
+
+        def _src_ok(self, alias):
+            return "*" in self._scope or alias in self._scope
+
+        def _require_src(self, alias):
+            if not self._src_ok(alias):
+                raise PermissionError(f"source {alias!r} not in your scope")
+
+        def _require_view(self, view):
+            """A view name is alias_table — its source is the leading alias."""
+            cat = executor.run(lambda e: catalog(e))
+            t = next((t for t in cat["tables"] if t["view"] == view), None)
+            if t and not self._src_ok(t["source"]):
+                raise PermissionError(f"view {view!r} not in your scope")
+
+        def _require_sql_sources(self, sql):
+            """Every catalog view referenced by the SQL must be in scope."""
+            if "*" in self._scope:
+                return
+            import re
+            cat = executor.run(lambda e: catalog(e))
+            for t in cat["tables"]:
+                if re.search(r"\b" + re.escape(t["view"]) + r"\b", sql) and not self._src_ok(t["source"]):
+                    raise PermissionError(f"source {t['source']!r} not in your scope")
 
         def _body(self):
             n = int(self.headers.get("Content-Length", 0))
@@ -356,7 +390,7 @@ def serve_api(port=8900, host="127.0.0.1", keys=None, setup=None,
             auth = self._auth()
             if auth is None:
                 return self._send(401, {"error": "missing or invalid API key"})
-            role, self._owner = auth
+            role, self._owner, self._scope = auth
             if ROLES[role] < ROLES[min_role]:
                 return self._send(403, {"error": f"requires role {min_role}"})
             try:
@@ -370,6 +404,8 @@ def serve_api(port=8900, host="127.0.0.1", keys=None, setup=None,
                         safe["sql_len"] = len(str(payload["sql"]))
                     meta.audit(role, name, safe)
                 self._send(200, result)
+            except PermissionError as exc:
+                self._send(403, {"error": str(exc)})
             except Exception as exc:
                 self._send(400, {"error": str(exc)})
 
@@ -386,7 +422,11 @@ def serve_api(port=8900, host="127.0.0.1", keys=None, setup=None,
         def h_catalog(self, p, role):
             from urllib.parse import parse_qs
             counts = parse_qs(urlparse(self.path).query).get("counts", ["0"])[0] in ("1", "true")
-            return executor.run(lambda e: catalog(e, with_counts=counts))
+            cat = executor.run(lambda e: catalog(e, with_counts=counts))
+            if "*" not in self._scope:  # per-resource RBAC: hide out-of-scope sources
+                cat["tables"] = [t for t in cat["tables"] if self._src_ok(t["source"])]
+                cat["sources"] = [s for s in cat["sources"] if self._src_ok(s["alias"])]
+            return cat
 
         def h_catalog_snapshot_save(self, p, role):
             cat = executor.run(lambda e: catalog(e, with_counts=True))
@@ -426,13 +466,14 @@ def serve_api(port=8900, host="127.0.0.1", keys=None, setup=None,
             r = p.get("role", "read")
             if r not in ROLES:
                 raise ValueError(f"unknown role {r!r}")
-            return meta.add_key(r, p.get("owner", "root"))
+            return meta.add_key(r, p.get("owner", "root"), p.get("scope", ["*"]))
 
         def h_keys_revoke(self, p, role):
             return {"ok": meta.revoke_key(p["id"])}
 
         def h_query(self, p, role):
             sql = p.get("sql", "")
+            self._require_sql_sources(sql)
             t0 = time.perf_counter()
             try:
                 cols, rows = executor.run(lambda e: e.sql(sql))
@@ -444,15 +485,27 @@ def serve_api(port=8900, host="127.0.0.1", keys=None, setup=None,
                 raise
 
         def h_search(self, p, role):
-            return executor.run(lambda e: _search(e, p.get("term", ""), p.get("limit", 50)))
+            res = executor.run(lambda e: _search(e, p.get("term", ""), p.get("limit", 50)))
+            if "*" not in self._scope:
+                res["matches"] = [m for m in res["matches"] if self._src_ok(m["source"])]
+            return res
 
         def h_stats(self, p, role):
+            self._require_view(p["view"])
             return executor.run(lambda e: column_stats(e, p["view"]))
 
+        def _check_pipeline_scope(self, p):
+            self._require_view(p["base"])
+            for s in p.get("steps", []):
+                if s.get("op") == "join":
+                    self._require_view(s["other"])
+
         def h_pipeline_run(self, p, role):
+            self._check_pipeline_scope(p)
             return executor.run(lambda e: run_pipeline(e, p["base"], p.get("steps", [])))
 
         def h_pipeline_materialize(self, p, role):
+            self._check_pipeline_scope(p)
             return executor.run(
                 lambda e: materialize_pipeline(e, p["base"], p.get("steps", []), p["name"]))
 
@@ -467,36 +520,44 @@ def serve_api(port=8900, host="127.0.0.1", keys=None, setup=None,
             return executor.run(lambda e: _load_project(e, self._pdir(), p["name"]))
 
         def h_sources_add(self, p, role):
+            self._require_src(p["alias"])
             resolved = _resolve_secrets(p)
             executor.run(lambda e: _add_source(e, resolved))
             return {"ok": True}
 
         def h_sources_remove(self, p, role):
+            self._require_src(p["alias"])
             executor.run(lambda e: e.remove_source(p["alias"]))
             return {"ok": True}
 
         def h_views_create(self, p, role):
+            self._require_sql_sources(p["sql"])
             executor.run(lambda e: e.create_view(p["name"], p["sql"]))
             meta.save_view(p["name"], p["sql"], self._owner)  # for lineage
             return {"ok": True}
 
         def h_rows_insert(self, p, role):
+            self._require_src(p["alias"])
             executor.run(lambda e: _insert_row(e, p))
             return {"ok": True}
 
         def h_rows_update(self, p, role):
+            self._require_src(p["alias"])
             executor.run(lambda e: _update_cell(e, p))
             return {"ok": True}
 
         def h_rows_delete(self, p, role):
+            self._require_src(p["alias"])
             executor.run(lambda e: _delete_row(e, p))
             return {"ok": True}
 
         def h_columns_add(self, p, role):
+            self._require_src(p["alias"])
             executor.run(lambda e: _alter_add_column(e, p))
             return {"ok": True}
 
         def h_columns_drop(self, p, role):
+            self._require_src(p["alias"])
             executor.run(lambda e: _alter_drop_column(e, p))
             return {"ok": True}
 

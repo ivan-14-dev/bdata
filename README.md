@@ -232,9 +232,11 @@ executor thread.
 Security features: admins mint, list and revoke keys at runtime
 (`/api/keys/*`); keys are stored **hashed** (the plaintext is shown once at
 creation); every key has an **owner** and **projects are isolated per owner**;
-an **audit log** records mutating actions with secrets redacted; and
-connection fields accept **`env:VAR` references** resolved from the
-environment, so secrets never travel in a request body or reach the logs.
+keys carry a **resource scope** (a list of source aliases, or `*`) enforced on
+reads, writes and queries (**per-resource RBAC**); an **audit log** records
+mutating actions with secrets redacted; and connection fields accept **`env:VAR`
+references** resolved from the environment, so secrets never travel in a request
+body or reach the logs.
 
 ```python
 from bdata_analysis.server import serve_api

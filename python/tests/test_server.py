@@ -161,6 +161,23 @@ def test_project_isolation_between_owners(api):
     assert n1 == ["P1"] and n2 == ["P2"]      # each owner sees only their own
 
 
+def test_per_resource_rbac_scope(api, tmp_path):
+    # add a second source, then mint a read key scoped to 'rh' only
+    db2 = tmp_path / "priv.db"
+    c = sqlite3.connect(str(db2)); c.execute("CREATE TABLE secret(id INTEGER)")
+    c.execute("INSERT INTO secret VALUES(1)"); c.commit(); c.close()
+    _call(api, "POST", "/api/sources/add",
+          {"type": "sqlite", "alias": "priv", "path": str(db2)}, "A")
+    scoped = _call(api, "POST", "/api/keys/create",
+                   {"role": "read", "owner": "u", "scope": ["rh"]}, "A")[1]["key"]
+    # catalog hides out-of-scope sources
+    srcs = {t["source"] for t in _call(api, "GET", "/api/catalog", None, scoped)[1]["tables"]}
+    assert srcs == {"rh"}
+    # querying an out-of-scope source is forbidden
+    assert _call(api, "POST", "/api/query", {"sql": "SELECT * FROM rh_clients"}, scoped)[0] == 200
+    assert _call(api, "POST", "/api/query", {"sql": "SELECT * FROM priv_secret"}, scoped)[0] == 403
+
+
 def test_secret_env_reference(api, tmp_path, monkeypatch):
     db = tmp_path / "sec.db"
     c = sqlite3.connect(str(db)); c.execute("CREATE TABLE t(id INTEGER)")
