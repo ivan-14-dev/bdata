@@ -77,6 +77,21 @@ def test_query_and_metrics(api):
     assert st == 200 and m["count"] >= 1
 
 
+def test_lineage_and_snapshot_history(api):
+    # a created view is linked to its base table by lineage
+    _call(api, "POST", "/api/views/create",
+          {"name": "v_nom", "sql": "SELECT nom FROM rh_clients"}, "A")
+    st, j = _call(api, "GET", "/api/lineage", None, "R")
+    assert st == 200
+    row = next(x for x in j["lineage"] if x["view"] == "v_nom")
+    assert "rh_clients" in row["references"]
+    # snapshots accumulate as history
+    _call(api, "POST", "/api/catalog/snapshot", {}, "A")
+    _call(api, "POST", "/api/catalog/snapshot", {}, "A")
+    st, snaps = _call(api, "GET", "/api/catalog/snapshots", None, "R")
+    assert st == 200 and len(snaps["snapshots"]) >= 2
+
+
 def test_stats_endpoint(api):
     st, j = _call(api, "POST", "/api/stats", {"view": "rh_clients"}, "R")
     assert st == 200 and j["rows"] == 2

@@ -29,6 +29,9 @@ follow [Semantic Versioning](https://semver.org/) once it reaches 1.0.
   the roadmap.
 - Per-column statistics: `column_stats(engine, view)` (row total, nulls,
   distinct, in one scan) and the API endpoint `POST /api/stats`.
+- Catalog: historical snapshots (`/api/catalog/snapshots`, fetch one by `ts`)
+  and **view lineage** (`/api/lineage`) — the base tables each created view
+  references.
 - Security: runtime API-key management (hashed storage, create/list/revoke via
   admin-only `/api/keys/*`), an owner on every key with **per-owner project
   isolation**, and `env:VAR` secret references for connection fields (resolved

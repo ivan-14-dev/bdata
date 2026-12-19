@@ -230,7 +230,7 @@ curl -s -X POST http://127.0.0.1:8900/api/query \
      -d '{"sql":"SELECT * FROM rh_clients LIMIT 5"}'
 ```
 
-Endpoints: `GET /api/health · /api/catalog[?counts=1] · /api/catalog/snapshot ·
+Endpoints: `GET /api/health · /api/catalog[?counts=1] · /api/catalog/snapshot · /api/catalog/snapshots · /api/lineage ·
 /api/metrics · /api/audit · /api/keys · /api/projects`, `POST /api/query · /api/search · /api/stats ·
 /api/catalog/snapshot · /api/sources/add · /api/sources/remove ·
 /api/views/create · /api/rows/{insert,update,delete} · /api/columns/{add,drop}

@@ -111,6 +111,10 @@ class MetaStore:
                 "id TEXT PRIMARY KEY, key_hash TEXT UNIQUE, role TEXT, "
                 "owner TEXT, created REAL)"
             )
+            c.execute(
+                "CREATE TABLE IF NOT EXISTS views("
+                "name TEXT, sql TEXT, owner TEXT, ts REAL)"
+            )
 
     def log(self, sql, ms, rows, ok, role):
         with self._lock, sqlite3.connect(self._path) as c:
@@ -139,10 +143,30 @@ class MetaStore:
         }
 
     def save_catalog(self, cat):
+        # keep history: append a new snapshot rather than replacing
         with self._lock, sqlite3.connect(self._path) as c:
-            c.execute("DELETE FROM catalog_snapshot")
             c.execute("INSERT INTO catalog_snapshot VALUES(?,?)",
                       (time.time(), json.dumps(cat)))
+
+    def list_snapshots(self):
+        with self._lock, sqlite3.connect(self._path) as c:
+            rows = c.execute("SELECT ts, json FROM catalog_snapshot "
+                             "ORDER BY ts DESC").fetchall()
+        return {"snapshots": [
+            {"ts": r[0], "tables": len(json.loads(r[1]).get("tables", []))}
+            for r in rows]}
+
+    def save_view(self, name, sql, owner):
+        with self._lock, sqlite3.connect(self._path) as c:
+            c.execute("DELETE FROM views WHERE name=?", (name,))
+            c.execute("INSERT INTO views VALUES(?,?,?,?)",
+                      (name, sql, owner, time.time()))
+
+    def views(self):
+        with self._lock, sqlite3.connect(self._path) as c:
+            rows = c.execute("SELECT name, sql, owner, ts FROM views "
+                             "ORDER BY ts").fetchall()
+        return [{"name": r[0], "sql": r[1], "owner": r[2], "ts": r[3]} for r in rows]
 
     def audit(self, role, action, detail):
         with self._lock, sqlite3.connect(self._path) as c:
@@ -158,11 +182,14 @@ class MetaStore:
             {"ts": r[0], "role": r[1], "action": r[2],
              "detail": json.loads(r[3]) if r[3] else {}} for r in rows]}
 
-    def load_catalog(self):
+    def load_catalog(self, ts=None):
         with self._lock, sqlite3.connect(self._path) as c:
-            row = c.execute(
-                "SELECT ts, json FROM catalog_snapshot ORDER BY ts DESC LIMIT 1"
-            ).fetchone()
+            if ts is None:
+                row = c.execute("SELECT ts, json FROM catalog_snapshot "
+                                "ORDER BY ts DESC LIMIT 1").fetchone()
+            else:
+                row = c.execute("SELECT ts, json FROM catalog_snapshot "
+                                "WHERE ts=?", (float(ts),)).fetchone()
         if not row:
             return {"snapshot": None}
         return {"snapshot_ts": row[0], **json.loads(row[1])}
@@ -252,7 +279,9 @@ ROUTES = {
     ("GET", "/api/health"): ("read", "health"),
     ("GET", "/api/catalog"): ("read", "catalog"),
     ("GET", "/api/catalog/snapshot"): ("read", "catalog_snapshot_get"),
+    ("GET", "/api/catalog/snapshots"): ("read", "catalog_snapshots"),
     ("POST", "/api/catalog/snapshot"): ("write", "catalog_snapshot_save"),
+    ("GET", "/api/lineage"): ("read", "lineage"),
     ("GET", "/api/metrics"): ("read", "metrics"),
     ("GET", "/api/audit"): ("admin", "audit"),
     ("GET", "/api/keys"): ("admin", "keys_list"),
@@ -362,7 +391,24 @@ def serve_api(port=8900, host="127.0.0.1", keys=None, setup=None,
             return {"ok": True, "tables": len(cat["tables"])}
 
         def h_catalog_snapshot_get(self, p, role):
-            return meta.load_catalog()
+            from urllib.parse import parse_qs
+            ts = parse_qs(urlparse(self.path).query).get("ts", [None])[0]
+            return meta.load_catalog(ts)
+
+        def h_catalog_snapshots(self, p, role):
+            return meta.list_snapshots()
+
+        def h_lineage(self, p, role):
+            import re
+            cat = executor.run(lambda e: catalog(e))
+            names = [t["view"] for t in cat["tables"]]
+            out = []
+            for v in meta.views():
+                refs = [n for n in names
+                        if n != v["name"] and re.search(r"\b" + re.escape(n) + r"\b", v["sql"])]
+                out.append({"view": v["name"], "owner": v["owner"],
+                            "references": sorted(set(refs))})
+            return {"lineage": out}
 
         def h_metrics(self, p, role):
             return meta.metrics()
@@ -421,6 +467,7 @@ def serve_api(port=8900, host="127.0.0.1", keys=None, setup=None,
 
         def h_views_create(self, p, role):
             executor.run(lambda e: e.create_view(p["name"], p["sql"]))
+            meta.save_view(p["name"], p["sql"], self._owner)  # for lineage
             return {"ok": True}
 
         def h_rows_insert(self, p, role):

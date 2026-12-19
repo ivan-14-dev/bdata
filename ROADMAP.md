@@ -28,9 +28,11 @@ roughly by priority.
 
 - **Unified Data Catalog** — in progress: `catalog()` gives sources, tables,
   columns, types, inferred relations and optional row counts, and the API can
-  persist a snapshot (`/api/catalog/snapshot`), and per-column statistics —
-  nulls and distinct counts — via `column_stats()` / `/api/stats`. Still to
-  come: data lineage and historical snapshots.
+  persist a snapshot (`/api/catalog/snapshot`), keep **historical snapshots**
+  (`/api/catalog/snapshots`, fetch by `ts`), per-column statistics via
+  `column_stats()` / `/api/stats`, and **view lineage** (`/api/lineage` — which
+  base tables each created view references). Still to come: column-level
+  lineage and richer statistics.
 - **Advanced security** — shipped: API-key roles, an audit log, runtime key
   management (hashed keys, create/list/revoke), per-owner project isolation and
   `env:VAR` secret references. Still to come: full user accounts, finer-grained
