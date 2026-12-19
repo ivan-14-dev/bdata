@@ -6,6 +6,10 @@ follow [Semantic Versioning](https://semver.org/) once it reaches 1.0.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-19
+
+First tagged release.
+
 ### Added
 - Rust federation kernel on Apache DataFusion: planning, cross-source joins,
   SQL, projection + filter pushdown, streaming scans (SQLite).
@@ -67,4 +71,5 @@ follow [Semantic Versioning](https://semver.org/) once it reaches 1.0.
 ### Notes
 - Pre-1.0: APIs may change. See [ROADMAP.md](ROADMAP.md) for what's planned.
 
-[Unreleased]: https://github.com/ivan-14-dev/bdata/commits/main
+[Unreleased]: https://github.com/ivan-14-dev/bdata/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/ivan-14-dev/bdata/releases/tag/v0.1.0
